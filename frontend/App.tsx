@@ -14,6 +14,7 @@ import SentenceDeckDetailScreen from './src/screens/SentenceDeckDetailScreen';
 import ProfileDetailsScreen from './src/screens/ProfileDetailsScreen';
 import { RootStackParamList } from './src/types/navigation';
 import { AuthProvider } from './src/context/AuthContext';
+import { Platform } from 'react-native';
 
 export type { RootStackParamList };
 
@@ -28,6 +29,33 @@ const darkHeader = {
 export default function App() {
     return (
         <AuthProvider>
+            {Platform.OS === 'web' && (
+                <style dangerouslySetInnerHTML={{__html: `
+                    /* Custom Premium Scrollbar Styles */
+                    ::-webkit-scrollbar {
+                        width: 10px;
+                        height: 10px;
+                    }
+                    ::-webkit-scrollbar-track {
+                        background: #080C16; /* match colors.bg */
+                    }
+                    ::-webkit-scrollbar-thumb {
+                        background: #28396C; /* theme navy/blue */
+                        border-radius: 5px;
+                        border: 2px solid #080C16;
+                        transition: background 0.3s ease;
+                    }
+                    ::-webkit-scrollbar-thumb:hover {
+                        background: #B5E18B; /* theme sage green */
+                    }
+
+                    /* Firefox Support */
+                    * {
+                        scrollbar-width: thin;
+                        scrollbar-color: #28396C #080C16;
+                    }
+                `}} />
+            )}
             <NavigationContainer>
                 <Stack.Navigator initialRouteName="Upload" screenOptions={darkHeader}>
                     <Stack.Screen name="Upload" component={UploadScreen} options={{ title: 'Read & Learn' }} />

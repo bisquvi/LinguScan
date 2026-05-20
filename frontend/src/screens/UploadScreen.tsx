@@ -15,7 +15,7 @@ import LoginModal from '../components/LoginModal';
 import { RootStackParamList } from '../types/navigation';
 import { OCRResult, ViewMode } from '../types/ocr';
 import { showAlert } from '../utils/alert';
-import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu } from 'lucide-react-native';
+import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu, Type, AlignLeft, FileText } from 'lucide-react-native';
 
 const { width: SCREEN_W, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const IS_MOBILE = SCREEN_W < 768;
@@ -489,42 +489,93 @@ export default function UploadScreen() {
                 </View>
             </View>
 
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ minHeight: SCREEN_HEIGHT * 1.5 }}>
-                {(!imageUri && loading) && <ActivityIndicator size="large" color="#1DB954" style={styles.loader} />}
-
+            <View style={styles.mainRow}>
                 {imageUri && (
-                    <View style={{ height: SCREEN_HEIGHT - 120 }}>
-                        <ImageOCRViewer
-                            imageUri={imageUri}
-                            ocrData={ocrData}
-                            onWordPress={handleTextPress}
-                            onSentencePress={handleSentencePress}
-                            viewMode={viewMode}
-                            onViewModeChange={setViewMode}
-                            zoomScale={zoomScale}
-                        />
-                        {loading && (
-                            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', zIndex: 10 }]}>
-                                <ActivityIndicator size="large" color="#1DB954" />
-                                <Text style={{ color: '#fff', marginTop: 12, fontWeight: 'bold', fontSize: 16 }}>Metinler taranıyor...</Text>
-                            </View>
-                        )}
+                    <View style={styles.filterPanel}>
+                        <TouchableOpacity
+                            style={[
+                                styles.filterBtn,
+                                viewMode === 'words' && styles.filterBtnActiveWords,
+                            ]}
+                            onPress={() => setViewMode('words')}
+                            activeOpacity={0.7}
+                        >
+                            <Type size={22} color={viewMode === 'words' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
+                            <Text style={[
+                                styles.filterLabel,
+                                viewMode === 'words' && styles.filterLabelActive,
+                            ]}>Kelimeler</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[
+                                styles.filterBtn,
+                                viewMode === 'sentences' && styles.filterBtnActiveSentences,
+                            ]}
+                            onPress={() => setViewMode('sentences')}
+                            activeOpacity={0.7}
+                        >
+                            <AlignLeft size={22} color={viewMode === 'sentences' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
+                            <Text style={[
+                                styles.filterLabel,
+                                viewMode === 'sentences' && styles.filterLabelActive,
+                            ]}>Cümleler</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[
+                                styles.filterBtn,
+                                viewMode === 'fulltext' && styles.filterBtnActiveFulltext,
+                            ]}
+                            onPress={() => setViewMode('fulltext')}
+                            activeOpacity={0.7}
+                        >
+                            <FileText size={22} color={viewMode === 'fulltext' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
+                            <Text style={[
+                                styles.filterLabel,
+                                viewMode === 'fulltext' && styles.filterLabelActive,
+                            ]}>Bütün Metin</Text>
+                        </TouchableOpacity>
                     </View>
                 )}
 
-                {!imageUri && !loading && (
-                    <View style={[styles.placeholder, { height: SCREEN_HEIGHT - 120 }]}>
-                        <ImageIcon size={IS_MOBILE ? 56 : 72} color={colors.textMuted} style={{ marginBottom: 20 }} />
-                        <Text style={styles.placeholderText}>Kelime öğrenmek için bir görsel seç</Text>
+                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ minHeight: SCREEN_HEIGHT * 1.5 }}>
+                    {(!imageUri && loading) && <ActivityIndicator size="large" color="#1DB954" style={styles.loader} />}
+
+                    {imageUri && (
+                        <View style={{ height: SCREEN_HEIGHT - 120 }}>
+                            <ImageOCRViewer
+                                imageUri={imageUri}
+                                ocrData={ocrData}
+                                onWordPress={handleTextPress}
+                                onSentencePress={handleSentencePress}
+                                viewMode={viewMode}
+                                onViewModeChange={setViewMode}
+                                zoomScale={zoomScale}
+                            />
+                            {loading && (
+                                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', zIndex: 10 }]}>
+                                    <ActivityIndicator size="large" color="#1DB954" />
+                                    <Text style={{ color: '#fff', marginTop: 12, fontWeight: 'bold', fontSize: 16 }}>Metinler taranıyor...</Text>
+                                </View>
+                            )}
+                        </View>
+                    )}
+
+                    {!imageUri && !loading && (
+                        <View style={[styles.placeholder, { height: SCREEN_HEIGHT - 120 }]}>
+                            <ImageIcon size={IS_MOBILE ? 56 : 72} color={colors.textMuted} style={{ marginBottom: 20 }} />
+                            <Text style={styles.placeholderText}>Kelime öğrenmek için bir görsel seç</Text>
+                        </View>
+                    )}
+                    
+                    <View style={{ flex: 1 }} />
+                    
+                    <View style={styles.footer}>
+                        <Text style={styles.footerText}>LinguScan © 2026</Text>
                     </View>
-                )}
-                
-                <View style={{ flex: 1 }} />
-                
-                <View style={styles.footer}>
-                    <Text style={styles.footerText}>LinguScan © 2026</Text>
-                </View>
-            </ScrollView>
+                </ScrollView>
+            </View>
 
             {/* ── Toast notification ──────────────────── */}
             {toast && (
@@ -832,6 +883,54 @@ export default function UploadScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bg },
+    mainRow: {
+        flex: 1,
+        flexDirection: 'row',
+        width: '100%',
+    },
+    filterPanel: {
+        width: 90,
+        backgroundColor: '#1a1a1a',
+        paddingVertical: 16,
+        paddingHorizontal: 6,
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 10,
+        borderRightWidth: 1,
+        borderRightColor: '#2a2a2a',
+    },
+    filterBtn: {
+        width: 78,
+        paddingVertical: 12,
+        paddingHorizontal: 4,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#252525',
+        borderWidth: 1.5,
+        borderColor: '#333',
+    },
+    filterBtnActiveWords: {
+        backgroundColor: 'rgba(0, 150, 255, 0.15)',
+        borderColor: 'rgba(0, 150, 255, 0.85)',
+    },
+    filterBtnActiveSentences: {
+        backgroundColor: 'rgba(255, 140, 0, 0.15)',
+        borderColor: 'rgba(255, 140, 0, 0.85)',
+    },
+    filterBtnActiveFulltext: {
+        backgroundColor: 'rgba(29, 185, 84, 0.15)',
+        borderColor: 'rgba(29, 185, 84, 0.85)',
+    },
+    filterLabel: {
+        fontSize: 10,
+        color: '#888',
+        fontWeight: '600',
+        textAlign: 'center',
+    },
+    filterLabelActive: {
+        color: '#fff',
+    },
     header: {
         flexDirection: 'row', alignItems: 'center',
         paddingVertical: IS_MOBILE ? 8 : 10, paddingHorizontal: IS_MOBILE ? 10 : 12,

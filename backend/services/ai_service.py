@@ -22,10 +22,9 @@ async def get_translation_and_meaning(text: str, is_word: bool = False):
             "- translation ve meaning alanları YALNIZCA TÜRKÇE olmalıdır. Hiçbir İngilizce kelime kullanma.\n"
             "- translation: Kelimenin en yaygın 1-3 Türkçe karşılığı, ' / ' ile ayrılmış, sade liste halinde.\n"
             "- meaning: Kelimenin kısa Türkçe açıklaması. "
-            "ÖNEMLİ: Cümleye ASLA 'İsim', 'Fiil', 'Sıfat', 'Zarf', 'Bağlaç' gibi sözcük türü etiketleriyle BAŞLAMA. "
             "Doğrudan açıklamaya başla. Kelimenin ne anlama geldiğini düzgün Türkçe ile 1-2 cümleyle açıkla. "
             "Asla İngilizce kelime kullanma.\n"
-            "- example: Bu kelimeyi kullanan ÇOCUKLAR İÇİN bile anlaşılabilir seviyede olabildiğince KISA ve BASİT "
+            "- example: Bu kelimeyi ÇOCUKLAR İÇİN bile anlaşılabilir seviyede olabildiğince KISA ve BASİT bir şekilde açıkla "
             "bir İngilizce örnek cümle. Sadece İngilizce. Tek cümle. Nokta ile bitir.\n"
             f"İngilizce kelime: '{text}'"
         )
@@ -116,10 +115,9 @@ async def get_meaning_and_example(text: str, is_word: bool = False):
             "'meaning' ve 'example'.\n"
             "KURALLAR:\n"
             "- meaning: Kelimenin kısa Türkçe açıklaması. "
-            "ÖNEMLİ: Cümleye ASLA 'İsim', 'Fiil', 'Sıfat', 'Zarf', 'Bağlaç' gibi sözcük türü etiketleriyle BAŞLAMA. "
             "Doğrudan açıklamaya başla. Kelimenin ne anlama geldiğini düzgün Türkçe ile 1-2 cümleyle açıkla. "
             "Asla İngilizce kelime kullanma.\n"
-            "- example: Bu kelimeyi kullanan ÇOCUKLAR İÇİN bile anlaşılabilir seviyede olabildiğince KISA ve BASİT "
+            "- example: Bu kelimeyi ÇOCUKLAR İÇİN bile anlaşılabilir seviyede olabildiğince KISA ve BASİT bir şekilde açıkla "
             "bir İngilizce örnek cümle. Sadece İngilizce. Tek cümle. Nokta ile bitir.\n"
             f"İngilizce kelime: '{text}'"
         )

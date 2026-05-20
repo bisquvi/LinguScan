@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Image, TouchableOpacity, Text, StyleSheet, LayoutChangeEvent, Platform, PanResponder } from 'react-native';
+import { View, Image, TouchableOpacity, Text, StyleSheet, LayoutChangeEvent, Platform, PanResponder, Dimensions } from 'react-native';
 import { OCRBox, OCRResult, ViewMode, WordResult } from '../types/ocr';
 import { Type, AlignLeft, FileText } from 'lucide-react-native';
 
@@ -205,110 +205,59 @@ export default function ImageOCRViewer({
     const fullText = ocrData.map(item => item.text).join(' ');
 
     return (
-        <View style={styles.outerWrapper}>
-            {/* ── Left Filter Buttons ──────────────────── */}
-            <View style={styles.filterPanel}>
-                <TouchableOpacity
-                    style={[
-                        styles.filterBtn,
-                        viewMode === 'words' && styles.filterBtnActiveWords,
-                    ]}
-                    onPress={() => onViewModeChange('words')}
-                    activeOpacity={0.7}
-                >
-                    <Type size={22} color={viewMode === 'words' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
-                    <Text style={[
-                        styles.filterLabel,
-                        viewMode === 'words' && styles.filterLabelActive,
-                    ]}>Kelimeler</Text>
-                </TouchableOpacity>
+        <View style={styles.webContainer}>
+            <View 
+                style={[
+                    styles.container, 
+                    Platform.OS === 'web' && zoomScale > 1 ? { cursor: isDragging ? 'grabbing' : 'grab' } as any : {}
+                ]} 
+                onLayout={onLayout} 
+                {...panResponder.panHandlers}
+            >
+                <View style={{ width: '100%', height: '100%', transform: [{ translateX: pan.x }, { translateY: pan.y }, { scale: zoomScale }] }}>
+                    <Image source={{ uri: imageUri }} style={styles.image} resizeMode="contain" />
 
-                <TouchableOpacity
-                    style={[
-                        styles.filterBtn,
-                        viewMode === 'sentences' && styles.filterBtnActiveSentences,
-                    ]}
-                    onPress={() => onViewModeChange('sentences')}
-                    activeOpacity={0.7}
-                >
-                    <AlignLeft size={22} color={viewMode === 'sentences' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
-                    <Text style={[
-                        styles.filterLabel,
-                        viewMode === 'sentences' && styles.filterLabelActive,
-                    ]}>Cümleler</Text>
-                </TouchableOpacity>
+                {originalSize.width > 0 && viewMode === 'words' && ocrData.map((item, si) => (
+                    <React.Fragment key={`words-${si}`}>
+                        {item.words.map((word, wi) => (
+                            <TouchableOpacity
+                                key={`word-${si}-${wi}`}
+                                style={toStyle(word.box, 20, 'word')}
+                                onPress={() => onWordPress ? onWordPress(word.text) : (onTextPress && onTextPress(word.text))}
+                                activeOpacity={0.4}
+                            />
+                        ))}
+                    </React.Fragment>
+                ))}
 
-                <TouchableOpacity
-                    style={[
-                        styles.filterBtn,
-                        viewMode === 'fulltext' && styles.filterBtnActiveFulltext,
-                    ]}
-                    onPress={() => onViewModeChange('fulltext')}
-                    activeOpacity={0.7}
-                >
-                    <FileText size={22} color={viewMode === 'fulltext' ? '#fff' : '#888'} style={{ marginBottom: 4 }} />
-                    <Text style={[
-                        styles.filterLabel,
-                        viewMode === 'fulltext' && styles.filterLabelActive,
-                    ]}>Bütün Metin</Text>
-                </TouchableOpacity>
-            </View>
-
-            {/* ── Image + OCR Overlay ──────────────────── */}
-            <View style={styles.webContainer}>
-                <View 
-                    style={[
-                        styles.container, 
-                        Platform.OS === 'web' && zoomScale > 1 ? { cursor: isDragging ? 'grabbing' : 'grab' } as any : {}
-                    ]} 
-                    onLayout={onLayout} 
-                    {...panResponder.panHandlers}
-                >
-                    <View style={{ width: '100%', height: '100%', transform: [{ translateX: pan.x }, { translateY: pan.y }, { scale: zoomScale }] }}>
-                        <Image source={{ uri: imageUri }} style={styles.image} resizeMode="contain" />
-
-                    {originalSize.width > 0 && viewMode === 'words' && ocrData.map((item, si) => (
-                        <React.Fragment key={`words-${si}`}>
-                            {item.words.map((word, wi) => (
+                {/* Sentences: per-line segment boxes instead of one big rectangle */}
+                {originalSize.width > 0 && viewMode === 'sentences' && ocrData.map((item, si) => {
+                    const lineBoxes = getSentenceLineBoxes(item);
+                    return (
+                        <React.Fragment key={`sentence-${si}`}>
+                            {lineBoxes.map((lineBox, li) => (
                                 <TouchableOpacity
-                                    key={`word-${si}-${wi}`}
-                                    style={toStyle(word.box, 20, 'word')}
-                                    onPress={() => onWordPress ? onWordPress(word.text) : (onTextPress && onTextPress(word.text))}
+                                    key={`sline-${si}-${li}`}
+                                    style={toStyle(lineBox, 10, 'sentence')}
+                                    onPress={() => onSentencePress ? onSentencePress(item.text) : (onTextPress && onTextPress(item.text))}
                                     activeOpacity={0.4}
                                 />
                             ))}
                         </React.Fragment>
-                    ))}
+                    );
+                })}
 
-                    {/* Sentences: per-line segment boxes instead of one big rectangle */}
-                    {originalSize.width > 0 && viewMode === 'sentences' && ocrData.map((item, si) => {
-                        const lineBoxes = getSentenceLineBoxes(item);
-                        return (
-                            <React.Fragment key={`sentence-${si}`}>
-                                {lineBoxes.map((lineBox, li) => (
-                                    <TouchableOpacity
-                                        key={`sline-${si}-${li}`}
-                                        style={toStyle(lineBox, 10, 'sentence')}
-                                        onPress={() => onSentencePress ? onSentencePress(item.text) : (onTextPress && onTextPress(item.text))}
-                                        activeOpacity={0.4}
-                                    />
-                                ))}
-                            </React.Fragment>
-                        );
-                    })}
-
-                    {originalSize.width > 0 && viewMode === 'fulltext' && (() => {
-                        const box = getFullTextBox();
-                        if (!box) return null;
-                        return (
-                            <TouchableOpacity
-                                style={toStyle(box, 10, 'fulltext')}
-                                onPress={() => onSentencePress ? onSentencePress(fullText) : (onTextPress && onTextPress(fullText))}
-                                activeOpacity={0.4}
-                            />
-                        );
-                    })()}
-                    </View>
+                {originalSize.width > 0 && viewMode === 'fulltext' && (() => {
+                    const box = getFullTextBox();
+                    if (!box) return null;
+                    return (
+                        <TouchableOpacity
+                            style={toStyle(box, 10, 'fulltext')}
+                            onPress={() => onSentencePress ? onSentencePress(fullText) : (onTextPress && onTextPress(fullText))}
+                            activeOpacity={0.4}
+                        />
+                    );
+                })()}
                 </View>
             </View>
         </View>
@@ -316,58 +265,6 @@ export default function ImageOCRViewer({
 }
 
 const styles = StyleSheet.create({
-    outerWrapper: {
-        flex: 1,
-        flexDirection: 'row',
-        width: '100%',
-    },
-    filterPanel: {
-        width: 90,
-        backgroundColor: '#1a1a1a',
-        paddingVertical: 16,
-        paddingHorizontal: 6,
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 10,
-        borderRightWidth: 1,
-        borderRightColor: '#2a2a2a',
-    },
-    filterBtn: {
-        width: 78,
-        paddingVertical: 12,
-        paddingHorizontal: 4,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#252525',
-        borderWidth: 1.5,
-        borderColor: '#333',
-    },
-    filterBtnActiveWords: {
-        backgroundColor: 'rgba(0, 150, 255, 0.15)',
-        borderColor: 'rgba(0, 150, 255, 0.85)',
-    },
-    filterBtnActiveSentences: {
-        backgroundColor: 'rgba(255, 140, 0, 0.15)',
-        borderColor: 'rgba(255, 140, 0, 0.85)',
-    },
-    filterBtnActiveFulltext: {
-        backgroundColor: 'rgba(29, 185, 84, 0.15)',
-        borderColor: 'rgba(29, 185, 84, 0.85)',
-    },
-    filterIcon: {
-        fontSize: 22,
-        marginBottom: 4,
-    },
-    filterLabel: {
-        fontSize: 10,
-        color: '#888',
-        fontWeight: '600',
-        textAlign: 'center',
-    },
-    filterLabelActive: {
-        color: '#fff',
-    },
     webContainer: {
         flex: 1,
         alignItems: 'center',
