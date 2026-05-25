@@ -15,7 +15,7 @@ import LoginModal from '../components/LoginModal';
 import { RootStackParamList } from '../types/navigation';
 import { OCRResult, ViewMode } from '../types/ocr';
 import { showAlert } from '../utils/alert';
-import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu, Type, AlignLeft, FileText } from 'lucide-react-native';
+import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu, Type, AlignLeft, FileText, BarChart2, ChevronRight, Wrench } from 'lucide-react-native';
 
 const { width: SCREEN_W, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const IS_MOBILE = SCREEN_W < 768;
@@ -100,9 +100,12 @@ export default function UploadScreen() {
     const [menuOpen, setMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
-    // Translation card state
     const [selectedText, setSelectedText] = useState('');
-    const [translation, setTranslation] = useState({ t: '', m: '', example: '', provider: '', loading: false });
+    const [translation, setTranslation] = useState({
+        t: '', m: '', example: '', provider: '',
+        loadingTranslation: false,  // çeviri geliyor
+        loadingEnrich: false,       // anlam/örnek geliyor
+    });
     const [translationVisible, setTranslationVisible] = useState(false);
     const [sentenceTranslationVisible, setSentenceTranslationVisible] = useState(false);
 
@@ -202,7 +205,8 @@ export default function UploadScreen() {
         try {
             const formData = new FormData();
             formData.append('file', file, file.name);
-            const response = await apiClient.post('/process-image', formData, {
+            const engine = await AsyncStorage.getItem('ocr_engine') || 'easyocr';
+            const response = await apiClient.post(`/process-image?engine=${engine}`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
             setOcrData(response.data);
@@ -234,7 +238,8 @@ export default function UploadScreen() {
         try {
             const formData = new FormData();
             formData.append('file', { uri: asset.uri, name: 'upload.jpg', type: 'image/jpeg' } as any);
-            const response = await apiClient.post('/process-image', formData, {
+            const engine = await AsyncStorage.getItem('ocr_engine') || 'easyocr';
+            const response = await apiClient.post(`/process-image?engine=${engine}`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
             setOcrData(response.data);
@@ -248,39 +253,59 @@ export default function UploadScreen() {
 
     // ── OCR text press → translate ─────────────────────────────────
     const handleTextPress = async (text: string) => {
+        const isWord = !text.includes(' ');
         setSelectedText(text);
-        setTranslation({ t: '', m: '', example: '', provider: '', loading: true });
+        setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
         setTranslationVisible(true);
+
+        // ── Aşama 1: Sadece çeviri (hızlı) ─────────────────────────
         try {
-            const isWord = !text.includes(' ');
-            const response = await apiClient.post('/translate', { text, is_word: isWord });
-            setTranslation({
-                t: response.data.translation,
-                m: response.data.meaning,
-                example: response.data.example ?? '',
-                provider: response.data.provider_used ?? '',
-                loading: false,
-            });
+            const resp = await apiClient.post('/translate/quick', { text, is_word: isWord });
+            setTranslation(prev => ({
+                ...prev,
+                t: resp.data.translation,
+                provider: resp.data.provider_used ?? '',
+                loadingTranslation: false,
+                loadingEnrich: isWord, // sadece kelimeler için anlam/örnek al
+            }));
         } catch {
-            setTranslation({ t: 'Çeviri başarısız', m: 'Sunucuya ulaşılamadı', example: '', provider: '', loading: false });
+            setTranslation(prev => ({ ...prev, t: 'Çeviri başarısız', loadingTranslation: false, loadingEnrich: false }));
+            return;
+        }
+
+        // ── Aşama 2: Anlam + örnek (dictionary veya ollama) ─────────
+        if (isWord) {
+            try {
+                const enrichResp = await apiClient.post('/translate/enrich', { text, is_word: true });
+                setTranslation(prev => ({
+                    ...prev,
+                    m: enrichResp.data.meaning ?? '',
+                    example: enrichResp.data.example ?? '',
+                    loadingEnrich: false,
+                }));
+            } catch {
+                setTranslation(prev => ({ ...prev, m: 'Anlam alınamadı.', loadingEnrich: false }));
+            }
         }
     };
 
     const handleSentencePress = async (text: string) => {
         setSelectedText(text);
-        setTranslation({ t: '', m: '', example: '', provider: '', loading: true });
+        setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
         setSentenceTranslationVisible(true);
+
+        // ── Aşama 1: Sadece çeviri ───────────────────────────────────
         try {
-            const response = await apiClient.post('/translate', { text, is_word: false });
-            setTranslation({
-                t: response.data.translation,
-                m: response.data.meaning,
-                example: response.data.example ?? '',
-                provider: response.data.provider_used ?? '',
-                loading: false,
-            });
+            const resp = await apiClient.post('/translate/quick', { text, is_word: false });
+            setTranslation(prev => ({
+                ...prev,
+                t: resp.data.translation,
+                provider: resp.data.provider_used ?? '',
+                loadingTranslation: false,
+                loadingEnrich: false,
+            }));
         } catch {
-            setTranslation({ t: 'Çeviri başarısız', m: 'Sunucuya ulaşılamadı', example: '', provider: '', loading: false });
+            setTranslation(prev => ({ ...prev, t: 'Çeviri başarısız', loadingTranslation: false, loadingEnrich: false }));
         }
     };
 
@@ -570,7 +595,71 @@ export default function UploadScreen() {
                     )}
                     
                     <View style={{ flex: 1 }} />
-                    
+
+                    {/* ── Özellikler ─────────────────────────────── */}
+                    <View style={featureCardStyles.section}>
+
+                        {/* Kart 1 — Kelime Kütüphanesi */}
+                        <View style={[featureCardStyles.card, { borderColor: 'rgba(181,225,139,0.25)' }]}>
+                            <View style={[featureCardStyles.iconBox, { backgroundColor: 'rgba(181,225,139,0.12)' }]}>
+                                <BookOpen size={26} color={colors.primary} />
+                            </View>
+                            <View style={featureCardStyles.cardBody}>
+                                <Text style={featureCardStyles.cardTitle}>Kelime Kütüphanesi</Text>
+                                <Text style={featureCardStyles.cardDesc}>
+                                    Tüm destelerindeki kartları tek bir ekranda görüntüle, ara ve filtrele.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={[featureCardStyles.goBtn, { backgroundColor: 'rgba(181,225,139,0.15)', borderColor: 'rgba(181,225,139,0.35)' }]}
+                                onPress={() => navigation.navigate('VocabularyLibrary')}
+                                activeOpacity={0.7}
+                            >
+                                <ChevronRight size={18} color={colors.primary} />
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* Kart 2 — İstatistikler */}
+                        <View style={[featureCardStyles.card, { borderColor: 'rgba(240,255,194,0.25)' }]}>
+                            <View style={[featureCardStyles.iconBox, { backgroundColor: 'rgba(240,255,194,0.10)' }]}>
+                                <BarChart2 size={26} color={colors.secondary} />
+                            </View>
+                            <View style={featureCardStyles.cardBody}>
+                                <Text style={featureCardStyles.cardTitle}>İstatistikler</Text>
+                                <Text style={featureCardStyles.cardDesc}>
+                                    Öğrenme grafiklerin, quiz başarı oranların ve haftalık ilerleme verilerin.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={[featureCardStyles.goBtn, { backgroundColor: 'rgba(240,255,194,0.12)', borderColor: 'rgba(240,255,194,0.30)' }]}
+                                onPress={() => navigation.navigate('Stats')}
+                                activeOpacity={0.7}
+                            >
+                                <ChevronRight size={18} color={colors.secondary} />
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* Kart 3 — Okuma Modu */}
+                        <View style={[featureCardStyles.card, { borderColor: 'rgba(234,230,188,0.25)' }]}>
+                            <View style={[featureCardStyles.iconBox, { backgroundColor: 'rgba(234,230,188,0.10)' }]}>
+                                <FileText size={26} color={colors.tertiary} />
+                            </View>
+                            <View style={featureCardStyles.cardBody}>
+                                <Text style={featureCardStyles.cardTitle}>Okuma Modu</Text>
+                                <Text style={featureCardStyles.cardDesc}>
+                                    Görselden çıkarılan metni oku; kelimelere dokunarak anlamlarını öğren.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={[featureCardStyles.goBtn, { backgroundColor: 'rgba(234,230,188,0.10)', borderColor: 'rgba(234,230,188,0.28)' }]}
+                                onPress={() => navigation.navigate('ReadingMode')}
+                                activeOpacity={0.7}
+                            >
+                                <ChevronRight size={18} color={colors.tertiary} />
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
                     <View style={styles.footer}>
                         <Text style={styles.footerText}>LinguScan © 2026</Text>
                     </View>
@@ -589,25 +678,44 @@ export default function UploadScreen() {
             <Modal visible={translationVisible} transparent animationType="slide">
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
-                        {!!translation.provider && !translation.loading && (
+                        {!!translation.provider && !translation.loadingTranslation && (
                             <Text style={styles.providerBadge}>{translation.provider}</Text>
                         )}
                         <Text style={styles.originalText}>{selectedText}</Text>
 
-                        {translation.loading ? (
-                            <ActivityIndicator color="#1DB954" style={{ marginVertical: 24 }} />
+                        {translation.loadingTranslation ? (
+                            <View style={{ alignItems: 'center', marginVertical: 24 }}>
+                                <ActivityIndicator color="#1DB954" />
+                                <Text style={{ color: '#888', marginTop: 8, fontSize: 13 }}>Çeviri yapılıyor...</Text>
+                            </View>
                         ) : (
                             <View style={styles.translationBox}>
                                 <Text style={styles.translationText}>{translation.t}</Text>
-                                {!!translation.m && <Text style={styles.meaningText}>{translation.m}</Text>}
-                                {!!translation.example && (
-                                    <View style={styles.exampleContainer}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                                            <BookOpen size={14} color={colors.textMuted} />
-                                            <Text style={[styles.exampleLabel, { marginBottom: 0 }]}>Örnek cümle</Text>
+
+                                {translation.loadingEnrich ? (
+                                    <View style={{ marginTop: 12 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                                            <ActivityIndicator size="small" color="#888" />
+                                            <Text style={{ color: '#888', fontSize: 13 }}>Anlam verisi geliyor...</Text>
                                         </View>
-                                        <HighlightedSentence sentence={translation.example} highlight={selectedText} />
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                            <ActivityIndicator size="small" color="#888" />
+                                            <Text style={{ color: '#888', fontSize: 13 }}>Örnek cümle üretiliyor...</Text>
+                                        </View>
                                     </View>
+                                ) : (
+                                    <>
+                                        {!!translation.m && <Text style={styles.meaningText}>{translation.m}</Text>}
+                                        {!!translation.example && (
+                                            <View style={styles.exampleContainer}>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                                                    <BookOpen size={14} color={colors.textMuted} />
+                                                    <Text style={[styles.exampleLabel, { marginBottom: 0 }]}>Örnek cümle</Text>
+                                                </View>
+                                                <HighlightedSentence sentence={translation.example} highlight={selectedText} />
+                                            </View>
+                                        )}
+                                    </>
                                 )}
                             </View>
                         )}
@@ -616,7 +724,7 @@ export default function UploadScreen() {
                             <TouchableOpacity
                                 style={[styles.btn, styles.addBtn]}
                                 onPress={() => openDeckPicker(false)}
-                                disabled={translation.loading}
+                                disabled={translation.loadingTranslation}
                             >
                                 <Text style={styles.btnText}>+ Desteye Ekle</Text>
                             </TouchableOpacity>
@@ -624,7 +732,7 @@ export default function UploadScreen() {
                                 style={[styles.btn, styles.closeBtn]}
                                 onPress={() => setTranslationVisible(false)}
                             >
-                                <Text style={styles.btnText}>Kapat</Text>
+                                <Text style={styles.closeBtnText}>Kapat</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -635,7 +743,7 @@ export default function UploadScreen() {
             <Modal visible={sentenceTranslationVisible} transparent animationType="slide">
                 <View style={styles.sentenceModalOverlay}>
                     <View style={styles.sentenceModalContent}>
-                        {!!translation.provider && !translation.loading && (
+                        {!!translation.provider && !translation.loadingTranslation && (
                             <Text style={styles.providerBadge}>{translation.provider}</Text>
                         )}
 
@@ -644,9 +752,10 @@ export default function UploadScreen() {
                                 <Text style={styles.sentenceOriginalText}>{selectedText}</Text>
                             </ScrollView>
 
-                            {translation.loading ? (
-                                <View style={{ flex: 1, justifyContent: 'center' }}>
+                            {translation.loadingTranslation ? (
+                                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8 }}>
                                     <ActivityIndicator color="#1DB954" size="large" />
+                                    <Text style={{ color: '#888', fontSize: 13 }}>Çeviri yapılıyor...</Text>
                                 </View>
                             ) : (
                                 <ScrollView style={styles.sentenceTranslationScroll}>
@@ -661,7 +770,7 @@ export default function UploadScreen() {
                             <TouchableOpacity
                                 style={[styles.btn, styles.addBtn]}
                                 onPress={() => openDeckPicker(true)}
-                                disabled={translation.loading}
+                                disabled={translation.loadingTranslation}
                             >
                                 <Text style={styles.btnText}>+ Desteye Ekle</Text>
                             </TouchableOpacity>
@@ -669,7 +778,7 @@ export default function UploadScreen() {
                                 style={[styles.btn, styles.closeBtn]}
                                 onPress={() => setSentenceTranslationVisible(false)}
                             >
-                                <Text style={styles.btnText}>Kapat</Text>
+                                <Text style={styles.closeBtnText}>Kapat</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -721,7 +830,7 @@ export default function UploadScreen() {
                             style={[styles.btn, styles.closeBtn, { marginTop: 16 }]}
                             onPress={() => setDeckPickerVisible(false)}
                         >
-                            <Text style={styles.btnText}>İptal</Text>
+                            <Text style={styles.closeBtnText}>İptal</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -772,7 +881,7 @@ export default function UploadScreen() {
                             style={[styles.btn, styles.closeBtn, { marginTop: 16 }]}
                             onPress={() => setSentenceDeckPickerVisible(false)}
                         >
-                            <Text style={styles.btnText}>İptal</Text>
+                            <Text style={styles.closeBtnText}>İptal</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -818,7 +927,7 @@ export default function UploadScreen() {
                             style={[styles.btn, styles.closeBtn, { marginTop: 16 }]}
                             onPress={() => setGalleryVisible(false)}
                         >
-                            <Text style={styles.btnText}>Kapat</Text>
+                            <Text style={styles.closeBtnText}>Kapat</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -867,7 +976,7 @@ export default function UploadScreen() {
                     <Animated.View style={[{
                         transform: [{ rotate: animation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) }]
                     }]}>
-                        {toolsOpen ? <X size={24} color="#fff" /> : <Settings size={24} color="#fff" />}
+                        {toolsOpen ? <X size={24} color="#fff" /> : <Wrench size={24} color="#fff" />}
                     </Animated.View>
                 </TouchableOpacity>
             </View>
@@ -1006,8 +1115,9 @@ const styles = StyleSheet.create({
     modalButtons: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
     btn: { flex: 1, paddingVertical: 14, borderRadius: radius.md, alignItems: 'center' },
     addBtn: { backgroundColor: colors.primary },
-    closeBtn: { backgroundColor: colors.surfaceHigh },
+    closeBtn: { backgroundColor: '#1E2D4A' },
     btnText: { color: colors.bg, fontWeight: '700', fontSize: 15 },
+    closeBtnText: { color: colors.textPrimary, fontWeight: '700', fontSize: 15 },
 
     sentenceModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', flexDirection: 'row', justifyContent: 'flex-end' },
     sentenceModalContent: {
@@ -1134,4 +1244,80 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
     }
+});
+
+const featureCardStyles = StyleSheet.create({
+    section: {
+        paddingHorizontal: 16,
+        paddingTop: 32,
+        paddingBottom: 8,
+        gap: 14,
+    },
+    sectionLabel: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.textMuted,
+        letterSpacing: 1.8,
+        marginBottom: 4,
+        paddingHorizontal: 2,
+    },
+    card: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#0B1120',
+        borderRadius: 18,
+        borderWidth: 1,
+        padding: 16,
+        gap: 14,
+        // web shadow
+        ...(Platform.OS === 'web' ? { boxShadow: '0 4px 24px rgba(0,0,0,0.35)' } as any : {}),
+    },
+    iconBox: {
+        width: 52,
+        height: 52,
+        borderRadius: 14,
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+    },
+    cardBody: {
+        flex: 1,
+        gap: 6,
+    },
+    cardTitle: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: colors.textPrimary,
+    },
+    cardDesc: {
+        fontSize: 13,
+        color: colors.textMuted,
+        lineHeight: 19,
+    },
+    cardMeta: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+        marginTop: 4,
+    },
+    metaPill: {
+        backgroundColor: 'rgba(255,255,255,0.06)',
+        borderRadius: 20,
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+    },
+    metaText: {
+        fontSize: 11,
+        color: colors.textMuted,
+        fontWeight: '600',
+    },
+    goBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 12,
+        borderWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+    },
 });

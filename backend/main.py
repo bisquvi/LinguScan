@@ -1,11 +1,13 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, SessionLocal
-from routers import ocr, cards, settings, sentences, auth
+from routers import ocr, cards, settings, sentences, auth, library
 import models
 from sqlalchemy import text
+from services.ocr_service import preload_models
 
 Base.metadata.create_all(bind=engine)
 
@@ -62,7 +64,17 @@ def get_allowed_origins():
 ensure_auth_columns()
 seed_demo_user_if_enabled()
 
+
 app = FastAPI(title="OCR Translation & Flashcard API", version="1.0.0")
+
+
+@app.on_event("startup")
+async def startup_event():
+    import asyncio
+    print("[Startup] OCR modelleri yükleniyor, lütfen bekleyin...")
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, preload_models)
+    print("[Startup] Uygulama tamamen hazır.")
 
 app.add_middleware(
     CORSMiddleware,
@@ -76,6 +88,7 @@ app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(ocr.router, prefix="/api", tags=["OCR & AI"])
 app.include_router(cards.router, prefix="/api", tags=["Cards & SRS"])
 app.include_router(sentences.router, prefix="/api/sentences", tags=["Sentences"])
+app.include_router(library.router, prefix="/api/library", tags=["Library"])
 app.include_router(settings.router, prefix="/api", tags=["Settings"])
 
 @app.get("/")

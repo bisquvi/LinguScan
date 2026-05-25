@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, Activit
 import { apiClient } from '../api/client';
 import { AuthContext } from '../context/AuthContext';
 import { colors, radius, spacing, typography } from '../theme';
-import { Globe, FileText, Cloud, Layers, Circle, Server, Bot, Lock, Info, Check } from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Globe, FileText, Cloud, Layers, Circle, Server, Bot, Lock, Info, Check, Image as ImageIcon } from 'lucide-react-native';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const IS_MOBILE = SCREEN_W < 768;
@@ -20,6 +21,13 @@ const PROVIDERS: ProviderOption[] = [
     { key: 'ollama', label: 'Yerel AI (Ollama)', Icon: Bot, description: 'İnternet gerektirmez' },
 ];
 
+
+
+const OCR_ENGINES: ProviderOption[] = [
+    { key: 'easyocr', label: 'EasyOCR', Icon: ImageIcon, description: 'Daha hızlı, genel kullanım' },
+    { key: 'paddleocr', label: 'PaddleOCR', Icon: ImageIcon, description: 'Paragraf okumada daha başarılı' },
+];
+
 interface Toast { message: string; success: boolean; }
 
 export default function SettingsScreen() {
@@ -27,6 +35,7 @@ export default function SettingsScreen() {
     const [selectedProvider, setSelectedProvider] = useState('google_free');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [selectedOcrEngine, setSelectedOcrEngine] = useState('easyocr');
     const [toast, setToast] = useState<Toast | null>(null);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -38,12 +47,17 @@ export default function SettingsScreen() {
 
     useEffect(() => {
         Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }).start();
-        
+
         if (!user) { setLoading(false); return; }
         (async () => {
             try {
                 const resp = await apiClient.get('/settings');
                 setSelectedProvider(resp.data.translation_provider);
+
+                const storedOcr = await AsyncStorage.getItem('ocr_engine');
+                if (storedOcr) {
+                    setSelectedOcrEngine(storedOcr);
+                }
             } catch {
                 showToast('Ayarlar yüklenemedi', false);
             } finally {
@@ -64,6 +78,18 @@ export default function SettingsScreen() {
             showToast('Ayar kaydedilemedi', false);
         } finally {
             setSaving(false);
+        }
+    };
+
+    const handleOcrSelect = async (key: string) => {
+        if (key === selectedOcrEngine) return;
+        try {
+            await AsyncStorage.setItem('ocr_engine', key);
+            setSelectedOcrEngine(key);
+            const label = OCR_ENGINES.find(p => p.key === key)?.label ?? key;
+            showToast(`OCR Motoru: ${label}`, true);
+        } catch {
+            showToast('OCR ayarı kaydedilemedi', false);
         }
     };
 
@@ -90,6 +116,37 @@ export default function SettingsScreen() {
                 <Animated.View style={{ opacity: fadeAnim }}>
                     {/* Header */}
                     <View style={{ marginBottom: 24 }}>
+                        <Text style={[s.heading, { marginBottom: 6 }]}>OCR Motoru</Text>
+                        <Text style={s.subheading}>
+                            Görsellerden metin okuma için kullanılacak motoru seçin.
+                        </Text>
+                    </View>
+
+                    {/* OCR Engine list */}
+                    {OCR_ENGINES.map((p) => {
+                        const selected = p.key === selectedOcrEngine;
+                        return (
+                            <TouchableOpacity
+                                key={p.key}
+                                activeOpacity={0.7}
+                                onPress={() => handleOcrSelect(p.key)}
+                                style={[s.card, selected && s.cardSelected]}
+                            >
+                                <View style={s.cardLeft}>
+                                    <View style={[s.radio, selected && s.radioSelected]}>
+                                        {selected && <View style={s.radioDot} />}
+                                    </View>
+                                    <p.Icon size={20} color={selected ? colors.primary : colors.textPrimary} />
+                                    <View style={s.labelGroup}>
+                                        <Text style={[s.label, selected && s.labelSelected]}>{p.label}</Text>
+                                        <Text style={s.desc}>{p.description}</Text>
+                                    </View>
+                                </View>
+                            </TouchableOpacity>
+                        );
+                    })}
+
+                    <View style={{ marginBottom: 24, marginTop: 32 }}>
                         <Text style={[s.heading, { marginBottom: 6 }]}>Çeviri Motoru</Text>
                         <Text style={s.subheading}>
                             Kelime çevirisi için kullanılacak servisi seçin.{"\n"}

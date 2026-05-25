@@ -104,6 +104,17 @@ class TranslationResponse(BaseModel):
     example: Optional[str] = None
     provider_used: Optional[str] = None  # which provider served the translation
 
+class QuickTranslationResponse(BaseModel):
+    """Sadece çeviriyi döner — hızlı ilk yanıt için."""
+    translation: str
+    provider_used: Optional[str] = None
+
+class EnrichResponse(BaseModel):
+    """Anlam, örnek cümle ve kaynağı döner — yavaş ikinci yanıt için."""
+    meaning: str
+    example: str
+    source: str  # 'dictionary' | 'ollama' | 'none'
+
 class UserSettingsResponse(BaseModel):
     translation_provider: str
     available_providers: List[str]

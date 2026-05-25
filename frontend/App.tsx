@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import UploadScreen from './src/screens/UploadScreen';
@@ -12,6 +13,9 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import SentenceDecksScreen from './src/screens/SentenceDecksScreen';
 import SentenceDeckDetailScreen from './src/screens/SentenceDeckDetailScreen';
 import ProfileDetailsScreen from './src/screens/ProfileDetailsScreen';
+import VocabularyLibraryScreen from './src/screens/VocabularyLibraryScreen';
+import StatsScreen from './src/screens/StatsScreen';
+import ReadingModeScreen from './src/screens/ReadingModeScreen';
 import { RootStackParamList } from './src/types/navigation';
 import { AuthProvider } from './src/context/AuthContext';
 import { Platform } from 'react-native';
@@ -58,7 +62,19 @@ export default function App() {
             )}
             <NavigationContainer>
                 <Stack.Navigator initialRouteName="Upload" screenOptions={darkHeader}>
-                    <Stack.Screen name="Upload" component={UploadScreen} options={{ title: 'Read & Learn' }} />
+                    <Stack.Screen
+                        name="Upload"
+                        component={UploadScreen}
+                        options={{
+                            title: 'LinguScan',
+                            headerTitle: () => (
+                                <Image
+                                    source={require('./logo.png')}
+                                    style={{ width: 200, height: 52, resizeMode: 'contain' }}
+                                />
+                            ),
+                        }}
+                    />
                     <Stack.Screen name="Decks" component={DecksScreen} options={{ title: 'Destelerim' }} />
                     <Stack.Screen name="DeckDetail" component={DeckDetailScreen} options={({ route }) => ({ title: route.params.deckName })} />
                     <Stack.Screen name="SentenceDecks" component={SentenceDecksScreen} options={{ title: 'Cümlelerim' }} />
@@ -69,6 +85,9 @@ export default function App() {
                     <Stack.Screen name="Dashboard" component={DashboardScreen} options={{ title: 'İlerleme Paneli' }} />
                     <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Ayarlar' }} />
                     <Stack.Screen name="ProfileDetails" component={ProfileDetailsScreen} options={{ title: 'Profil Ayrıntıları' }} />
+                    <Stack.Screen name="VocabularyLibrary" component={VocabularyLibraryScreen} options={{ title: 'Kelime Kütüphanesi' }} />
+                    <Stack.Screen name="Stats" component={StatsScreen} options={{ title: 'İstatistikler' }} />
+                    <Stack.Screen name="ReadingMode" component={ReadingModeScreen} options={{ title: 'Okuma Modu' }} />
                 </Stack.Navigator>
             </NavigationContainer>
         </AuthProvider>

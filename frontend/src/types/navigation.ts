@@ -10,4 +10,7 @@ export type RootStackParamList = {
     Dashboard: undefined;
     Settings: undefined;
     ProfileDetails: undefined;
+    VocabularyLibrary: undefined;
+    Stats: undefined;
+    ReadingMode: undefined;
 };

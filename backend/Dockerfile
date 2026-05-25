@@ -9,6 +9,7 @@ RUN apt-get -o Acquire::ForceIPv4=true update && apt-get -o Acquire::ForceIPv4=t
     libxext6 \
     libxrender-dev \
     libgl1 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
@@ -18,7 +19,7 @@ COPY requirements.txt .
 # Also install torch separately to keep the image lightweight if needed, 
 # but easyocr will install its own torch. We'll let easyocr do it.
 # Added --default-timeout=1000 to prevent timeout on large packages like torch
-RUN pip install --default-timeout=1000 --no-cache-dir -r requirements.txt
+RUN pip install --upgrade pip && pip install --default-timeout=1000 --no-cache-dir -r requirements.txt
 
 # Copy backend code
 COPY . .
