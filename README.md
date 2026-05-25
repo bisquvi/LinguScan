@@ -1,15 +1,15 @@
 # LinguScan
 
-Yüklenen görsellerdeki İngilizce metinleri OCR ile algılayan, çeviren ve aralıklı tekrar (spaced repetition) mantığıyla kelime öğrenmeyi destekleyen tam yığın bir uygulamadır.
+Yüklenen görsellerdeki İngilizce metinleri OCR ile algılayan, çeviren ve aralıklı tekrar (spaced repetition) mantığıyla kelime öğrenmeyi destekleyen full-stack bir uygulamadır.
 
 ## Özellikler
 
-- 🔍 **Çift OCR Motoru** — EasyOCR ve PaddleOCR arasında seçim yapılabilir
-- 🌐 **Çeviri** — Birden fazla çeviri sağlayıcısı (Google, DeepL, MyMemory, LibreTranslate, Ollama)
-- 📚 **Kelime Desteği** — Kelimeleri ve cümleleri farklı destelere kaydet
-- 🃏 **Quiz Modu** — Aralıklı tekrar (SRS) sistemi ile quiz
-- 📖 **Okuma Modu** — Görselden çıkarılan metni etkileşimli oku
-- 📊 **İstatistikler** — Öğrenme grafikleri ve haftalık ilerleme
+-  **Çift OCR Motoru** — EasyOCR ve PaddleOCR arasında seçim yapılabilir
+-  **Çeviri** — Birden fazla çeviri sağlayıcısı (Google, DeepL, MyMemory, LibreTranslate, Ollama)
+-  **Kelime Desteği** — Kelimeleri ve cümleleri farklı destelere kaydet
+-  **Quiz Modu** — Aralıklı tekrar (SRS) sistemi ile quiz
+-  **Okuma Modu** — Görselden çıkarılan metni etkileşimli oku
+-  **İstatistikler** — Öğrenme grafikleri ve haftalık ilerleme
 
 ## OCR Motorları
 
@@ -116,19 +116,7 @@ POST /api/process-image?engine=paddleocr
 - Token tabanlı kimlik doğrulama kullanılmaktadır.
 - Demo kullanıcı varsayılan olarak oluşturulmaz. Yalnızca `SEED_DEMO_USER=true` ile geliştirme ortamında örnek kullanıcı eklenebilir.
 
-## Ortam Değişkenleri
 
-| Değişken | Açıklama | Zorunlu |
-|----------|----------|---------|
-| `DATABASE_URL` | PostgreSQL bağlantı dizesi | ✅ |
-| `OLLAMA_URL` | Ollama API adresi | Önerilen |
-| `CORS_ALLOW_ORIGINS` | Virgülle ayrılmış izinli origin listesi | Önerilen |
-| `SEED_DEMO_USER` | Geliştirme ortamı demo kullanıcısı (`true`/`false`) | ❌ |
-| `GOOGLE_TRANSLATE_API_KEY` | Google Cloud Translate API anahtarı | ❌ |
-| `DEEPL_API_KEY` | DeepL API anahtarı | ❌ |
-| `YANDEX_TRANSLATE_API_KEY` | Yandex Translate API anahtarı | ❌ |
-| `LIBRETRANSLATE_URL` | LibreTranslate sunucu adresi | ❌ |
-| `LIBRETRANSLATE_API_KEY` | LibreTranslate API anahtarı | ❌ |
 
 ## Kullanım
 
@@ -138,8 +126,3 @@ POST /api/process-image?engine=paddleocr
 4. **Quiz Modu** ile eklediğin kartları tekrar et.
 5. **İstatistikler** ekranından öğrenme grafiklerini takip et.
 
-## Geliştirici Notları
-
-- Backend, uygulama başlarken her iki OCR modelini de bellekte tutar (`preload_models`). Bu ilk yüklemede gecikmeye yol açabilir; sunucu başladıktan sonra `/` endpoint'i `"status": "ok"` dönene kadar bekle.
-- `node_modules/` klasörü Git'te izlenmez; `npm install` ile kurulması gerekir.
-- `__pycache__/` ve `.venv/` klasörleri `.gitignore` tarafından hariç tutulmuştur.
