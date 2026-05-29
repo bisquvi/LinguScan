@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, SessionLocal
-from routers import ocr, cards, settings, sentences, auth, library
+from routers import ocr, cards, settings, sentences, auth, library, reading
 import models
 from sqlalchemy import text
 from services.ocr_service import preload_models
@@ -90,6 +90,7 @@ app.include_router(cards.router, prefix="/api", tags=["Cards & SRS"])
 app.include_router(sentences.router, prefix="/api/sentences", tags=["Sentences"])
 app.include_router(library.router, prefix="/api/library", tags=["Library"])
 app.include_router(settings.router, prefix="/api", tags=["Settings"])
+app.include_router(reading.router, prefix="/api", tags=["Reading Mode"])
 
 @app.get("/")
 def read_root():

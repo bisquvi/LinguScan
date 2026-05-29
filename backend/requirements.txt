@@ -10,6 +10,7 @@ python-dotenv
 openpyxl
 passlib[bcrypt]
 deep-translator
+beautifulsoup4
 
 # NumPy sabitleniyor - easyocr ve paddleocr ile uyumlu
 numpy==1.26.4

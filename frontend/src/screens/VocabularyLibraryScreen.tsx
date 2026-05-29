@@ -63,8 +63,8 @@ export default function VocabularyLibraryScreen() {
 
     const filteredItems = items.filter(item => {
         const matchesTab = activeTab === 'all' || item.type === activeTab;
-        const matchesSearch = item.front.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                              item.back.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesSearch = item.front.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            item.back.toLowerCase().includes(searchQuery.toLowerCase());
         return matchesTab && matchesSearch;
     });
 
@@ -74,8 +74,8 @@ export default function VocabularyLibraryScreen() {
         const Icon = isWord ? Book : MessageSquare;
 
         return (
-            <TouchableOpacity 
-                style={[styles.card, isExpanded && styles.cardExpanded]} 
+            <TouchableOpacity
+                style={[styles.card, isExpanded && styles.cardExpanded]}
                 onPress={() => toggleExpand(item.id)}
                 activeOpacity={0.8}
             >
@@ -95,13 +95,13 @@ export default function VocabularyLibraryScreen() {
                     <View style={styles.expandedContent}>
                         <View style={styles.divider} />
                         <Text style={styles.cardBack}>{item.back}</Text>
-                        
+
                         {!!item.context && (
                             <View style={styles.contextBox}>
                                 <Text style={styles.contextText}>{item.context}</Text>
                             </View>
                         )}
-                        
+
                         <View style={styles.metaRow}>
                             <View style={styles.metaBadge}>
                                 <Text style={styles.metaBadgeText}>{item.deck_name}</Text>
@@ -109,9 +109,9 @@ export default function VocabularyLibraryScreen() {
                             {isWord && item.level && (
                                 <View style={[styles.metaBadge, { borderColor: getLevelColor(item.level), borderWidth: 1 }]}>
                                     <Text style={[styles.metaBadgeText, { color: getLevelColor(item.level) }]}>
-                                        {item.level === 'NEW' ? 'Yeni' : 
-                                         item.level === 'LEARNING' ? 'Öğreniliyor' :
-                                         item.level === 'REVIEW' ? 'Tekrar' : 'Öğrenildi'}
+                                        {item.level === 'NEW' ? 'Yeni' :
+                                            item.level === 'LEARNING' ? 'Öğreniliyor' :
+                                                item.level === 'REVIEW' ? 'Tekrar' : 'Öğrenildi'}
                                     </Text>
                                 </View>
                             )}
@@ -137,19 +137,19 @@ export default function VocabularyLibraryScreen() {
                 </View>
 
                 <View style={styles.tabsRow}>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={[styles.tabBtn, activeTab === 'all' && styles.tabBtnActive]}
                         onPress={() => setActiveTab('all')}
                     >
                         <Text style={[styles.tabText, activeTab === 'all' && styles.tabTextActive]}>Tümü</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={[styles.tabBtn, activeTab === 'word' && styles.tabBtnActive]}
                         onPress={() => setActiveTab('word')}
                     >
                         <Text style={[styles.tabText, activeTab === 'word' && styles.tabTextActive]}>Kelimeler</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={[styles.tabBtn, activeTab === 'sentence' && styles.tabBtnActive]}
                         onPress={() => setActiveTab('sentence')}
                     >
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
         marginLeft: spacing.sm,
         color: colors.textPrimary,
         fontSize: 16,
-        ...(Platform.OS === 'web' && { outlineStyle: 'none' }),
+        ...(Platform.OS === 'web' && { outlineStyle: 'none' as any }),
     },
     tabsRow: {
         flexDirection: 'row',
