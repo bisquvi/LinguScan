@@ -176,7 +176,7 @@ export default function ReadingModeScreen() {
             <View style={styles.topBar}>
                 <TextInput
                     style={styles.urlInput}
-                    placeholder="Okumak için bir URL girin (Örn: bbc.com)..."
+                    placeholder="Okumak için bir URL girin (Örneğin bir haber sitesi veya blog sayfası vb.)..."
                     placeholderTextColor="#888"
                     value={urlInput}
                     onChangeText={setUrlInput}
@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
         fontSize: 16,
         textAlign: 'center',
     },
-    
+
     // --- Modal Styles ---
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'flex-end' },
     modalContent: { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: 28, position: 'relative' as const },
@@ -418,7 +418,7 @@ const styles = StyleSheet.create({
     closeBtn: { backgroundColor: '#1E2D4A' },
     btnText: { color: colors.bg, fontWeight: '700', fontSize: 15 },
     closeBtnText: { color: colors.textPrimary, fontWeight: '700', fontSize: 15 },
-    
+
     // --- Deck Picker ---
     noDeckContainer: { alignItems: 'center', paddingVertical: 16 },
     noDeckText: { color: colors.textSecondary, textAlign: 'center', fontSize: 15, lineHeight: 24 },
