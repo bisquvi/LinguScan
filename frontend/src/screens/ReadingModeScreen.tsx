@@ -106,12 +106,14 @@ export default function ReadingModeScreen() {
         const cleanText = text.replace(/[^a-zA-ZçğıöşüÇĞIÖŞÜ]/g, '');
         if (!cleanText) return;
 
-        setSelectedText(cleanText);
+        const capitalizedText = cleanText.charAt(0).toUpperCase() + cleanText.slice(1).toLowerCase();
+
+        setSelectedText(capitalizedText);
         setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
         setTranslationVisible(true);
 
         try {
-            const resp = await apiClient.post('/translate/quick', { text: cleanText, is_word: true });
+            const resp = await apiClient.post('/translate/quick', { text: capitalizedText, is_word: true });
             setTranslation(prev => ({
                 ...prev,
                 t: resp.data.translation,
@@ -121,7 +123,7 @@ export default function ReadingModeScreen() {
             }));
 
             // Enrich (meaning & example)
-            const enrichResp = await apiClient.post('/translate/enrich', { text: cleanText, is_word: true });
+            const enrichResp = await apiClient.post('/translate/enrich', { text: capitalizedText, is_word: true });
             setTranslation(prev => ({
                 ...prev,
                 m: enrichResp.data.meaning ?? '',

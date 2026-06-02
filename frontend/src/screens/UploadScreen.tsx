@@ -254,13 +254,14 @@ export default function UploadScreen() {
     // ── OCR text press → translate ─────────────────────────────────
     const handleTextPress = async (text: string) => {
         const isWord = !text.includes(' ');
-        setSelectedText(text);
+        const formattedText = isWord ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase() : text;
+        setSelectedText(formattedText);
         setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
         setTranslationVisible(true);
 
         // ── Aşama 1: Sadece çeviri (hızlı) ─────────────────────────
         try {
-            const resp = await apiClient.post('/translate/quick', { text, is_word: isWord });
+            const resp = await apiClient.post('/translate/quick', { text: formattedText, is_word: isWord });
             setTranslation(prev => ({
                 ...prev,
                 t: resp.data.translation,
@@ -276,7 +277,7 @@ export default function UploadScreen() {
         // ── Aşama 2: Anlam + örnek (dictionary veya ollama) ─────────
         if (isWord) {
             try {
-                const enrichResp = await apiClient.post('/translate/enrich', { text, is_word: true });
+                const enrichResp = await apiClient.post('/translate/enrich', { text: formattedText, is_word: true });
                 setTranslation(prev => ({
                     ...prev,
                     m: enrichResp.data.meaning ?? '',

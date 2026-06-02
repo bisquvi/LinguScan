@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, LayoutAnimation, UIManager, Platform } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, LayoutAnimation, UIManager, Platform, ScrollView } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { apiClient } from '../api/client';
 import { colors, radius, spacing, typography } from '../theme';
@@ -26,6 +26,7 @@ export default function VocabularyLibraryScreen() {
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [activeTab, setActiveTab] = useState<'all' | 'word' | 'sentence'>('all');
+    const [activeLevel, setActiveLevel] = useState<'all' | 'NEW' | 'LEARNING' | 'REVIEW' | 'MASTERED'>('all');
     const [expandedId, setExpandedId] = useState<string | null>(null);
 
     const fetchItems = async () => {
@@ -63,9 +64,10 @@ export default function VocabularyLibraryScreen() {
 
     const filteredItems = items.filter(item => {
         const matchesTab = activeTab === 'all' || item.type === activeTab;
+        const matchesLevel = activeLevel === 'all' || (item.type === 'word' && item.level === activeLevel);
         const matchesSearch = item.front.toLowerCase().includes(searchQuery.toLowerCase()) ||
             item.back.toLowerCase().includes(searchQuery.toLowerCase());
-        return matchesTab && matchesSearch;
+        return matchesTab && matchesLevel && matchesSearch;
     });
 
     const renderItem = ({ item }: { item: LibraryItem }) => {
@@ -156,6 +158,41 @@ export default function VocabularyLibraryScreen() {
                         <Text style={[styles.tabText, activeTab === 'sentence' && styles.tabTextActive]}>Cümleler</Text>
                     </TouchableOpacity>
                 </View>
+
+                {activeTab !== 'sentence' && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.levelTabsRow} contentContainerStyle={styles.levelTabsContent}>
+                        <TouchableOpacity
+                            style={[styles.levelTabBtn, activeLevel === 'all' && styles.levelTabBtnActive]}
+                            onPress={() => setActiveLevel('all')}
+                        >
+                            <Text style={[styles.levelTabText, activeLevel === 'all' && styles.levelTabTextActive]}>Tüm Durumlar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.levelTabBtn, activeLevel === 'NEW' && styles.levelTabBtnActive]}
+                            onPress={() => setActiveLevel('NEW')}
+                        >
+                            <Text style={[styles.levelTabText, activeLevel === 'NEW' && styles.levelTabTextActive]}>Yeni</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.levelTabBtn, activeLevel === 'LEARNING' && styles.levelTabBtnActive]}
+                            onPress={() => setActiveLevel('LEARNING')}
+                        >
+                            <Text style={[styles.levelTabText, activeLevel === 'LEARNING' && styles.levelTabTextActive]}>Öğreniliyor</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.levelTabBtn, activeLevel === 'REVIEW' && styles.levelTabBtnActive]}
+                            onPress={() => setActiveLevel('REVIEW')}
+                        >
+                            <Text style={[styles.levelTabText, activeLevel === 'REVIEW' && styles.levelTabTextActive]}>Tekrar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.levelTabBtn, activeLevel === 'MASTERED' && styles.levelTabBtnActive]}
+                            onPress={() => setActiveLevel('MASTERED')}
+                        >
+                            <Text style={[styles.levelTabText, activeLevel === 'MASTERED' && styles.levelTabTextActive]}>Öğrenildi</Text>
+                        </TouchableOpacity>
+                    </ScrollView>
+                )}
             </View>
 
             {loading ? (
@@ -237,6 +274,34 @@ const styles = StyleSheet.create({
     },
     tabTextActive: {
         color: colors.primary,
+    },
+    levelTabsRow: {
+        maxHeight: 36,
+    },
+    levelTabsContent: {
+        flexDirection: 'row',
+        gap: spacing.sm,
+        paddingRight: spacing.md,
+    },
+    levelTabBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: radius.md,
+        backgroundColor: colors.surfaceHigh,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    levelTabBtnActive: {
+        backgroundColor: colors.secondaryDim,
+        borderColor: colors.secondary,
+    },
+    levelTabText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: colors.textMuted,
+    },
+    levelTabTextActive: {
+        color: colors.secondary,
     },
     listContent: {
         padding: spacing.md,
