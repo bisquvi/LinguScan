@@ -4,12 +4,14 @@ from sqlalchemy.orm import relationship
 from database import Base
 import enum
 
+# Kart öğrenim seviyelerini tanımla
 class CardLevel(str, enum.Enum):
     NEW = "NEW"
     LEARNING = "LEARNING"
     REVIEW = "REVIEW"
     MASTERED = "MASTERED"
 
+# Kullanıcı modelini tanımla
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
@@ -21,6 +23,7 @@ class User(Base):
     settings = relationship("UserSettings", back_populates="user", uselist=False, cascade="all, delete-orphan")
     quiz_sessions = relationship("QuizSession", back_populates="user", cascade="all, delete")
 
+# Kelime destesi modelini tanımla
 class Deck(Base):
     __tablename__ = "decks"
     id = Column(Integer, primary_key=True, index=True)
@@ -31,6 +34,7 @@ class Deck(Base):
     owner = relationship("User", back_populates="decks")
     cards = relationship("Card", back_populates="deck", cascade="all, delete")
 
+# Kelime kartı modelini tanımla
 class Card(Base):
     __tablename__ = "cards"
     id = Column(Integer, primary_key=True, index=True)
@@ -42,6 +46,7 @@ class Card(Base):
     deck = relationship("Deck", back_populates="cards")
     progress = relationship("Progress", back_populates="card", uselist=False, cascade="all, delete")
 
+# Kart öğrenim ilerleme durumunu tanımla
 class Progress(Base):
     __tablename__ = "progress"
     id = Column(Integer, primary_key=True, index=True)
@@ -63,6 +68,7 @@ class Progress(Base):
     level = Column(SAEnum(CardLevel), default=CardLevel.NEW)
     card = relationship("Card", back_populates="progress")
 
+# Cümle destesi modelini tanımla
 class SentenceDeck(Base):
     __tablename__ = "sentence_decks"
     id = Column(Integer, primary_key=True, index=True)
@@ -72,6 +78,7 @@ class SentenceDeck(Base):
     owner = relationship("User", back_populates="sentence_decks")
     cards = relationship("SentenceCard", back_populates="deck", cascade="all, delete")
 
+# Cümle kartı modelini tanımla
 class SentenceCard(Base):
     __tablename__ = "sentence_cards"
     id = Column(Integer, primary_key=True, index=True)
@@ -81,6 +88,7 @@ class SentenceCard(Base):
     
     deck = relationship("SentenceDeck", back_populates="cards")
 
+# Sınav oturumu modelini tanımla
 class QuizSession(Base):
     __tablename__ = "quiz_sessions"
     id = Column(Integer, primary_key=True, index=True)
@@ -97,6 +105,7 @@ class QuizSession(Base):
     user = relationship("User", back_populates="quiz_sessions")
     results = relationship("QuizResult", back_populates="session", cascade="all, delete")
 
+# Sınav sonucu modelini tanımla
 class QuizResult(Base):
     __tablename__ = "quiz_results"
     id = Column(Integer, primary_key=True, index=True)
@@ -108,6 +117,7 @@ class QuizResult(Base):
     session = relationship("QuizSession", back_populates="results")
     card = relationship("Card")
 
+# Çeviri önbelleği modelini tanımla
 class TranslationCache(Base):
     __tablename__ = "translation_cache"
     __table_args__ = (
@@ -124,6 +134,7 @@ class TranslationCache(Base):
     example = Column(Text, nullable=True)    # Cached Ollama example
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
+# Kullanıcı ayarları modelini tanımla
 class UserSettings(Base):
     __tablename__ = "user_settings"
 

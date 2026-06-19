@@ -5,12 +5,11 @@ from .base_provider import TranslationProvider
 
 
 class GoogleFreeProvider(TranslationProvider):
-    """Free Google Translate provider — no API key needed."""
 
     name = "google_free"
 
     def is_configured(self) -> bool:
-        return True  # Always available, no key required
+        return True 
 
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:
         loop = asyncio.get_event_loop()

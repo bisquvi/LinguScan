@@ -1,11 +1,17 @@
 from abc import ABC, abstractmethod
 
 
+# Çeviri sağlayıcıları için temel sınıfı tanımla
 class TranslationProvider(ABC):
-    """Abstract base class for all translation providers."""
 
     name: str = "base"
 
+    # Sağlayıcının yapılandırılıp yapılandırılmadığını kontrol et
+    @abstractmethod
+    def is_configured(self) -> bool:
+        ...
+
+    # Metni belirtilen dillere çevir
     @abstractmethod
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:
         """

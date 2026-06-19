@@ -7,12 +7,7 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
 
 async def get_translation_and_meaning(text: str, is_word: bool = False):
-    """
-    Calls local Ollama Llama 3 model to get translation and contextual meaning.
-    Requires Llama 3 model to be pulled beforehand.
-
-    DEPRECATED: Use get_meaning_and_example() + TranslationService.translate() instead.
-    """
+    
     if is_word:
         prompt = (
             "Sen profesyonel bir Türk sözlük editörüsün. "
@@ -57,7 +52,7 @@ async def get_translation_and_meaning(text: str, is_word: bool = False):
                         "num_predict": 256
                     }
                 },
-                timeout=60.0 # Generation might take a while on CPU
+                timeout=60.0
             )
             response.raise_for_status()
             data = response.json()
@@ -103,11 +98,9 @@ async def get_translation_and_meaning(text: str, is_word: bool = False):
             return {"translation": text, "meaning": "Local AI translation failed.", "example": ""}
 
 
+# Kelimenin anlamını ve örnek cümlesini yapay zeka ile getir
 async def get_meaning_and_example(text: str, is_word: bool = False):
-    """
-    Calls local Ollama Llama 3 model to get ONLY meaning and example sentence.
-    Translation is handled separately by the multi-provider translation system.
-    """
+    
     if is_word:
         prompt = (
             "Sen profesyonel bir Türk sözlük editörüsün. "

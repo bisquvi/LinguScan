@@ -7,6 +7,7 @@ RATING_TO_QUALITY = {
     "easy": 5,
 }
 
+# SM-2 algoritmasına göre yeni çalışma aralığını hesapla
 def calculate_sm2(quality: int, repetitions: int, ease_factor: float, interval: int):
     if quality >= 3:
         if repetitions == 0:
@@ -27,6 +28,7 @@ def calculate_sm2(quality: int, repetitions: int, ease_factor: float, interval: 
     return repetitions, ease_factor, interval
 
 
+# Başarı oranına göre kartın öğrenme seviyesini belirle
 def determine_level(repetitions: int, interval: int, success_rate: float):
     if repetitions == 0 and interval == 0:
         return "NEW"
@@ -38,6 +40,7 @@ def determine_level(repetitions: int, interval: int, success_rate: float):
         return "REVIEW"
 
 
+# Kullanıcının cevabına göre kartın ilerlemesini güncelle
 def process_review(progress_data, rating: str, is_correct: bool):
     quality = RATING_TO_QUALITY.get(rating, 2)
 

@@ -18,6 +18,7 @@ password_context = CryptContext(schemes=["bcrypt", "pbkdf2_sha256"], deprecated=
 legacy_sha256_pattern = re.compile(r"^[a-f0-9]{64}$")
 
 
+# Şifreyi bcrypt ile şifrele, hata durumunda pbkdf2_sha256 kullan
 def hash_password(password: str) -> str:
     try:
         return password_context.hash(password, scheme="bcrypt")
@@ -28,10 +29,12 @@ def hash_password(password: str) -> str:
         return pbkdf2_sha256.hash(password)
 
 
+# Şifrenin eski nesil SHA256 olup olmadığını kontrol et
 def is_legacy_sha256_hash(password_hash: Optional[str]) -> bool:
     return bool(password_hash and legacy_sha256_pattern.fullmatch(password_hash))
 
 
+# Verilen şifrenin hash ile uyuşup uyuşmadığını doğrula
 def verify_password(password: str, password_hash: Optional[str]) -> bool:
     if not password_hash:
         return False
@@ -51,6 +54,7 @@ def verify_password(password: str, password_hash: Optional[str]) -> bool:
         return False
 
 
+# Authorization başlığından Bearer token'ı çıkar
 def extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
     if not authorization:
         return None
@@ -62,6 +66,7 @@ def extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
     return token
 
 
+# Mevcut oturum açmış kullanıcıyı doğrular ve getir
 def get_current_user(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
@@ -77,6 +82,7 @@ def get_current_user(
     return user
 
 
+# Varsa oturum açmış kullanıcıyı getir, yoksa hata verme
 def get_optional_current_user(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
@@ -86,15 +92,16 @@ def get_optional_current_user(
 
     token = extract_bearer_token(authorization)
     if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return None
 
     user = db.query(models.User).filter(models.User.token == token).first()
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        return None
 
     return user
 
 
+# Yeni kullanıcı kaydı oluştur
 @router.post("/register", response_model=schemas.UserResponse)
 def register(user_data: schemas.UserRegister, db: Session = Depends(get_db)):
     existing_user = db.query(models.User).filter(models.User.username == user_data.username).first()
@@ -111,6 +118,7 @@ def register(user_data: schemas.UserRegister, db: Session = Depends(get_db)):
     db.refresh(new_user)
     return new_user
 
+# Kullanıcı girişi yap ve token oluştur
 @router.post("/login", response_model=schemas.UserResponse)
 def login(user_data: schemas.UserLogin, db: Session = Depends(get_db)):
     user = db.query(models.User).filter(models.User.username == user_data.username).first()
@@ -125,19 +133,21 @@ def login(user_data: schemas.UserLogin, db: Session = Depends(get_db)):
     db.refresh(user)
     return user
 
+# Kullanıcı oturumunu kapat
 @router.post("/logout")
 def logout(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     current_user.token = None
     db.commit()
     return {"message": "Logged out successfully"}
 
+# Mevcut kullanıcının profil bilgilerini getir
 @router.get("/me", response_model=schemas.UserResponse)
 def get_me(current_user: models.User = Depends(get_current_user)):
     return current_user
 
+# Mevcut kullanıcının bilgilerini güncelle
 @router.put("/me", response_model=schemas.UserResponse)
 def update_me(user_update: schemas.UserUpdate, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # Check if new username is already taken
     if user_update.username != current_user.username:
         existing_user = db.query(models.User).filter(models.User.username == user_update.username).first()
         if existing_user:
@@ -149,10 +159,9 @@ def update_me(user_update: schemas.UserUpdate, current_user: models.User = Depen
         
     return current_user
 
+# Kullanıcı hesabını sil
 @router.delete("/me")
 def delete_me(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # Delete the user. Cascading deletes should handle related decks, cards, etc. if configured in models.
-    # Otherwise, we just delete the user.
     db.delete(current_user)
     db.commit()
     return {"message": "Account deleted successfully"}

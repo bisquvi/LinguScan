@@ -15,6 +15,7 @@ import random
 router = APIRouter()
 
 
+# İlgili kelime destesini getir, bulamazsa 404 hatası döndür
 def get_deck_or_404(db: Session, deck_id: int, owner_id: int):
     deck = (
         db.query(models.Deck)
@@ -26,6 +27,7 @@ def get_deck_or_404(db: Session, deck_id: int, owner_id: int):
     return deck
 
 
+# İlgili kelime kartını getir, bulamazsa 404 hatası döndür
 def get_card_or_404(db: Session, card_id: int, owner_id: int):
     card = (
         db.query(models.Card)
@@ -38,6 +40,7 @@ def get_card_or_404(db: Session, card_id: int, owner_id: int):
     return card
 
 
+# İlgili kartın öğrenim ilerleme durumunu getirir, bulamazsa 404 hatası döndürür
 def get_progress_or_404(db: Session, card_id: int, owner_id: int):
     progress = (
         db.query(models.Progress)
@@ -51,6 +54,7 @@ def get_progress_or_404(db: Session, card_id: int, owner_id: int):
     return progress
 
 
+# İlgili sınav oturumunu getirir, bulamazsa 404 hatası döndürür
 def get_quiz_session_or_404(db: Session, session_id: int, user_id: int):
     session = (
         db.query(models.QuizSession)
@@ -62,6 +66,7 @@ def get_quiz_session_or_404(db: Session, session_id: int, user_id: int):
     return session
 
 
+# Yeni kelime destesi oluştur
 @router.post("/decks/", response_model=schemas.Deck)
 def create_deck(
     deck: schemas.DeckCreate,
@@ -75,6 +80,7 @@ def create_deck(
     return db_deck
 
 
+# Kullanıcının tüm kelime destelerini getir
 @router.get("/decks/", response_model=List[schemas.Deck])
 def read_decks(
     db: Session = Depends(get_db),
@@ -83,6 +89,7 @@ def read_decks(
     return db.query(models.Deck).filter(models.Deck.owner_id == current_user.id).all()
 
 
+# Belirli bir kelime destesini getir
 @router.get("/decks/{deck_id}", response_model=schemas.Deck)
 def read_deck(
     deck_id: int,
@@ -92,6 +99,7 @@ def read_deck(
     return get_deck_or_404(db, deck_id, current_user.id)
 
 
+# Belirli bir kelime destesini ve içindeki kartları sil
 @router.delete("/decks/{deck_id}", status_code=204)
 def delete_deck(
     deck_id: int,
@@ -108,6 +116,7 @@ def delete_deck(
     db.commit()
 
 
+# Desteye yeni kelime kartı ekle
 @router.post("/decks/{deck_id}/cards", response_model=schemas.Card)
 def create_card(
     deck_id: int,
@@ -128,6 +137,7 @@ def create_card(
     return db_card
 
 
+# Excel dosyasından toplu kelime kartı içe aktar
 @router.post("/decks/{deck_id}/import-excel")
 def import_excel(
     deck_id: int,
@@ -190,6 +200,7 @@ def import_excel(
     return {"imported": imported, "deck_id": deck_id}
 
 
+# Belirli bir kelime kartını ve test sonuçlarını sil
 @router.delete("/cards/{card_id}", status_code=204)
 def delete_card(
     card_id: int,
@@ -202,6 +213,7 @@ def delete_card(
     db.commit()
 
 
+#sm2
 @router.post("/cards/{card_id}/review")
 def review_card_legacy(
     card_id: int,
@@ -222,6 +234,7 @@ def review_card_legacy(
     return progress
 
 
+# Yeni bir quiz başlat
 @router.post("/quiz/session/start")
 def start_quiz_session(
     payload: schemas.QuizSessionCreate,
@@ -276,6 +289,7 @@ def start_quiz_session(
     return {"session_id": session.id, "quiz_type": "recall", "cards": quiz_cards}
 
 
+# Sınav esnasında kartı cevapla veya gözden geçir
 @router.post("/quiz/session/{session_id}/review/{card_id}")
 def review_quiz_card(
     session_id: int,
@@ -311,6 +325,7 @@ def review_quiz_card(
     return {"status": "ok", "level": updates["level"], "next_review": updates["next_review"]}
 
 
+# Sınav oturumunu tamamla ve istatistikleri çıkar
 @router.post("/quiz/session/{session_id}/finish")
 def finish_quiz_session(
     session_id: int,
@@ -362,6 +377,7 @@ def finish_quiz_session(
     }
 
 
+# Kullanıcının genel performans ve durum istatistiklerini getir
 @router.get("/dashboard")
 def get_dashboard(
     db: Session = Depends(get_db),

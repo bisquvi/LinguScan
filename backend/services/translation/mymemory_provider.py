@@ -6,12 +6,11 @@ TIMEOUT = 5.0
 
 
 class MyMemoryProvider(TranslationProvider):
-    """MyMemory Translation API — free, no API key needed (1000 words/day)."""
 
     name = "mymemory"
 
     def is_configured(self) -> bool:
-        return True  # Always available, no key required
+        return True
 
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:
         langpair = f"{source_lang}|{target_lang}"

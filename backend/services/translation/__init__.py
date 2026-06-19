@@ -21,9 +21,6 @@ PROVIDER_REGISTRY = {
 # Default fallback chain order (free providers first)
 DEFAULT_FALLBACK_CHAIN = ["google_free", "mymemory", "google", "yandex", "libre", "ollama"]
 
-# TranslationService is NOT imported here to avoid circular imports.
-# Import it directly: from services.translation.translation_service import TranslationService
-
 __all__ = [
     "TranslationProvider",
     "GoogleFreeProvider",

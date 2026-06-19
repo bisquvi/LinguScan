@@ -8,7 +8,6 @@ TIMEOUT = 3.0
 
 
 class DeepLProvider(TranslationProvider):
-    """DeepL API (free tier) provider."""
 
     name = "deepl"
 

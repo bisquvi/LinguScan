@@ -54,11 +54,10 @@ export default function LoginModal({ visible, onClose }: LoginModalProps) {
                 <Animated.View style={[s.card, { opacity: fadeAnim, transform: [{ scale: scaleAnim }] }]}>
                     {/* Brand mark */}
                     <View style={s.brand}>
-                        <Text style={s.brandIcon}>🌐</Text>
                         <Text style={s.brandName}>LinguScan</Text>
                     </View>
 
-                    <Text style={s.title}>{isLogin ? 'Hoş Geldin! 👋' : 'Hesap Oluştur'}</Text>
+                    <Text style={s.title}>{isLogin ? 'Hoş Geldin' : 'Hesap Oluştur'}</Text>
                     <Text style={s.subtitle}>{isLogin ? 'Öğrenmeye devam etmek için giriş yap' : 'Ücretsiz başla, dil öğren'}</Text>
 
                     <TextInput

@@ -11,6 +11,7 @@ router = APIRouter()
 DEFAULT_PROVIDER = "google_free"
 
 
+# Kullanıcının ayarlarını getir
 @router.get("/settings", response_model=schemas.UserSettingsResponse)
 def get_settings(
     db: Session = Depends(get_db),
@@ -24,6 +25,7 @@ def get_settings(
     )
 
 
+# Kullanıcının ayarlarını güncelle
 @router.put("/settings", response_model=schemas.UserSettingsResponse)
 def update_settings(
     payload: schemas.UserSettingsUpdate,

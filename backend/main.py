@@ -12,6 +12,7 @@ from services.ocr_service import preload_models
 Base.metadata.create_all(bind=engine)
 
 
+# Kullanıcı doğrulama sütunlarını kontrol et ve oluştur
 def ensure_auth_columns():
     db = SessionLocal()
     try:
@@ -25,6 +26,7 @@ def ensure_auth_columns():
         db.close()
 
 
+# Geliştirme ortamı için test kullanıcısı oluştur
 def seed_demo_user_if_enabled():
     if os.getenv("SEED_DEMO_USER", "").lower() != "true":
         return
@@ -44,6 +46,7 @@ def seed_demo_user_if_enabled():
         db.close()
 
 
+# İzin verilen CORS adreslerini getir
 def get_allowed_origins():
     configured_origins = os.getenv("CORS_ALLOW_ORIGINS")
     if configured_origins:
@@ -68,6 +71,7 @@ seed_demo_user_if_enabled()
 app = FastAPI(title="OCR Translation & Flashcard API", version="1.0.0")
 
 
+# Uygulama başlarken OCR modellerini önceden yükle
 @app.on_event("startup")
 async def startup_event():
     import asyncio
@@ -92,6 +96,7 @@ app.include_router(library.router, prefix="/api/library", tags=["Library"])
 app.include_router(settings.router, prefix="/api", tags=["Settings"])
 app.include_router(reading.router, prefix="/api", tags=["Reading Mode"])
 
+# Uygulamanın çalıştığını kontrol et
 @app.get("/")
 def read_root():
     return {"status": "ok", "message": "Backend is running"}

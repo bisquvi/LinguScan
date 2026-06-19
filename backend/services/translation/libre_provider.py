@@ -8,12 +8,10 @@ TIMEOUT = 3.0
 
 
 class LibreTranslateProvider(TranslationProvider):
-    """LibreTranslate (self-hosted) provider."""
 
     name = "libre"
 
     def is_configured(self) -> bool:
-        # LibreTranslate can run without an API key when self-hosted
         return bool(LIBRETRANSLATE_URL)
 
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:

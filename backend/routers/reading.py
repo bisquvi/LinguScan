@@ -10,7 +10,6 @@ router = APIRouter(
     tags=["Reading Mode"]
 )
 
-# Harflerden oluşan kelimeleri yakalayan Regex (Türkçe karakterler dahil)
 WORD_REGEX = re.compile(r'([a-zA-ZçğıöşüÇĞIÖŞÜ]+)')
 
 # Atlanacak (içeriği değiştirilmeyecek) HTML etiketleri
@@ -60,14 +59,13 @@ INJECTED_JS = """
 </style>
 """
 
+# Hedef URL'nin içeriğini çek ve içine LinguScan okuma modunu enjekte et
 @router.get("/fetch")
 async def fetch_and_inject_html(url: str = Query(..., description="Target URL")):
     if not url.startswith('http'):
         url = 'https://' + url
 
     try:
-        # Wikipedia gibi siteler çok sıkı bot korumalarına sahiptir.
-        # Daha gerçekçi tarayıcı başlıkları ve Wikipedia kurallarına uygun bir bot/uygulama ismi ekleyelim.
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 LinguScan/1.0 (Contact: example@example.com)",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -103,7 +101,7 @@ async def fetch_and_inject_html(url: str = Query(..., description="Target URL"))
         base_tag = soup.new_tag('base', href=base_url + '/')
         soup.head.insert(0, base_tag)
 
-        # JS ve CSS kodlarımızı ekle
+        # JS ve CSS kodlarını ekle
         js_soup = BeautifulSoup(INJECTED_JS, 'html.parser')
         for el in reversed(js_soup.contents):
             if el != '\n':
@@ -120,11 +118,8 @@ async def fetch_and_inject_html(url: str = Query(..., description="Target URL"))
             if not text.strip():
                 return
             
-            # Kelimeleri bölüp parçalayalım.
-            # BeautifulSoup objesini manipüle etmek için:
-            # Metni yeni HTML yapısıyla değiştirip yerini alacağız.
             parts = WORD_REGEX.split(text)
-            if len(parts) > 1: # Eğer içinde harf olan bir kelime varsa
+            if len(parts) > 1: 
                 new_html = ""
                 for part in parts:
                     if WORD_REGEX.match(part):

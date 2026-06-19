@@ -11,6 +11,7 @@ from typing import List
 router = APIRouter()
 
 
+# İlgili cümle destesini getir, bulamazsa 404 hatası döndür
 def get_sentence_deck_or_404(db: Session, deck_id: int, owner_id: int):
     deck = (
         db.query(models.SentenceDeck)
@@ -22,6 +23,7 @@ def get_sentence_deck_or_404(db: Session, deck_id: int, owner_id: int):
     return deck
 
 
+# İlgili cümle kartını getir, bulamazsa 404 hatası döndür
 def get_sentence_card_or_404(db: Session, card_id: int, owner_id: int):
     card = (
         db.query(models.SentenceCard)
@@ -34,6 +36,7 @@ def get_sentence_card_or_404(db: Session, card_id: int, owner_id: int):
     return card
 
 
+# Yeni cümle destesi oluştur
 @router.post("/decks/", response_model=schemas.SentenceDeck)
 def create_sentence_deck(
     deck: schemas.SentenceDeckCreate,
@@ -47,6 +50,7 @@ def create_sentence_deck(
     return db_deck
 
 
+# Kullanıcının tüm cümle destelerini getir
 @router.get("/decks/", response_model=List[schemas.SentenceDeck])
 def read_sentence_decks(
     db: Session = Depends(get_db),
@@ -55,6 +59,7 @@ def read_sentence_decks(
     return db.query(models.SentenceDeck).filter(models.SentenceDeck.owner_id == current_user.id).all()
 
 
+# Belirli bir cümle destesini getir
 @router.get("/decks/{deck_id}", response_model=schemas.SentenceDeck)
 def read_sentence_deck(
     deck_id: int,
@@ -64,6 +69,7 @@ def read_sentence_deck(
     return get_sentence_deck_or_404(db, deck_id, current_user.id)
 
 
+# Belirli bir cümle destesini sil
 @router.delete("/decks/{deck_id}", status_code=204)
 def delete_sentence_deck(
     deck_id: int,
@@ -75,6 +81,7 @@ def delete_sentence_deck(
     db.commit()
 
 
+# Desteye yeni cümle kartı ekle
 @router.post("/decks/{deck_id}/cards", response_model=schemas.SentenceCard)
 def create_sentence_card(
     deck_id: int,
@@ -90,6 +97,7 @@ def create_sentence_card(
     return db_card
 
 
+# Belirli bir cümle kartını sil
 @router.delete("/cards/{card_id}", status_code=204)
 def delete_sentence_card(
     card_id: int,

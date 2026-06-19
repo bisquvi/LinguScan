@@ -8,14 +8,13 @@ from routers.auth import get_current_user
 
 router = APIRouter()
 
+# Tüm kelime ve cümle kartlarını tek liste halinde getir
 @router.get("/all-items")
 def get_all_library_items(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    """
-    Kullanıcının tüm kelime ve cümle kartlarını tek bir liste olarak döner.
-    """
+   
     # 1. Kelimeleri Çek
     word_cards = (
         db.query(models.Card, models.Deck, models.Progress)
@@ -61,7 +60,7 @@ def get_all_library_items(
             "context": None,
             "deck_name": sdeck.name,
             "deck_id": sdeck.id,
-            "level": None,  # Cümlelerde henüz SRS level sistemi yok
+            "level": None,  
         })
 
     # Alfabetik veya front kısmına göre sırala

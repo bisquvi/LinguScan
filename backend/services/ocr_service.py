@@ -13,14 +13,17 @@ _easyocr_reader = None
 _paddleocr_reader = None
 
 
+# EasyOCR motorunu getir
 def _get_easyocr_reader():
     return _easyocr_reader
 
 
+# PaddleOCR motorunu getir
 def _get_paddleocr_reader():
     return _paddleocr_reader
 
 
+# OCR modellerini önceden yükle
 def preload_models():
     """Her iki OCR modelini uygulama başlarken yükler (eager load)."""
     global _easyocr_reader, _paddleocr_reader
@@ -37,6 +40,7 @@ def preload_models():
     print("[OCR] Tüm modeller yüklendi, uygulama hazır.")
 
 
+# Bounding box formatını dikdörtgen koordinatlarına çevir
 def _bbox_to_rect(bbox):
     top_left = bbox[0]
     bottom_right = bbox[2]
@@ -47,6 +51,7 @@ def _bbox_to_rect(bbox):
     return x, y, w, h
 
 
+# Cümle kutusunu kelime kutularına böl
 def _split_word_boxes(text: str, x: int, y: int, w: int, h: int):
     
     tokens = text.split()
@@ -79,6 +84,7 @@ def _split_word_boxes(text: str, x: int, y: int, w: int, h: int):
     return result
 
 
+# Kelimenin cümle sınırları içinde olup olmadığını kontrol et
 def _is_inside(word_box: dict, sx: int, sy: int, sw: int, sh: int, tolerance: int = 8) -> bool:
     wx = word_box["box"]["x"] + word_box["box"]["width"] / 2
     wy = word_box["box"]["y"] + word_box["box"]["height"] / 2
@@ -86,12 +92,13 @@ def _is_inside(word_box: dict, sx: int, sy: int, sw: int, sh: int, tolerance: in
             sy - tolerance <= wy <= sy + sh + tolerance)
 
 
+# Görüntüyü EasyOCR ile işle
 def _process_with_easyocr(image):
     reader = _get_easyocr_reader()
-    # ── Pass 1: sentence / paragraph level ──────────────────────────
+    #Pass 1: sentence / paragraph level 
     sentence_results = reader.readtext(image, paragraph=True)
 
-    # ── Pass 2: segment level (EasyOCR groups roughly by word/phrase) ─
+    #Pass 2: segment level (EasyOCR groups roughly by word/phrase)
     segment_results = reader.readtext(image, paragraph=False, width_ths=0.3, min_size=8)
 
     all_words = []
@@ -101,8 +108,28 @@ def _process_with_easyocr(image):
             continue
         all_words.extend(_split_word_boxes(text, x, y, w, h))
 
-    ocr_data = []
+    # Cümle bitiş işareti (. ! ?) ile bitmeyen paragrafları birleştir
+    merged_results = []
     for row in sentence_results:
+        bbox, text = row[0], row[1]
+        text_clean = text.strip()
+        if not text_clean:
+            continue
+        
+        # Eğer önceki paragraf cümleyi sonlandıran bir noktalama ile bitmediyse, şimdikiyle birleştir
+        if merged_results and merged_results[-1][1].strip() and merged_results[-1][1].strip()[-1] not in {'.', '!', '?'}:
+            prev_bbox, prev_text = merged_results[-1]
+            p_xs = [prev_bbox[0][0], prev_bbox[1][0], prev_bbox[2][0], prev_bbox[3][0], bbox[0][0], bbox[1][0], bbox[2][0], bbox[3][0]]
+            p_ys = [prev_bbox[0][1], prev_bbox[1][1], prev_bbox[2][1], prev_bbox[3][1], bbox[0][1], bbox[1][1], bbox[2][1], bbox[3][1]]
+            min_x, max_x = min(p_xs), max(p_xs)
+            min_y, max_y = min(p_ys), max(p_ys)
+            combined_bbox = [[min_x, min_y], [max_x, min_y], [max_x, max_y], [min_x, max_y]]
+            merged_results[-1] = (combined_bbox, prev_text + " " + text)
+        else:
+            merged_results.append((bbox, text))
+
+    ocr_data = []
+    for row in merged_results:
         bbox, paragraph_text = row[0], row[1]
         sx, sy, sw, sh = _bbox_to_rect(bbox)
         if sw <= 0 or sh <= 0:
@@ -118,8 +145,8 @@ def _process_with_easyocr(image):
                 seen.add(key)
                 unique_words.append(w)
 
-      
-        raw_sentences = [s.strip() for s in re.split(r'(?<=\.)\s*', paragraph_text) if s.strip()]
+        # Cümleleri . ! ? işaretlerine göre ayır
+        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s*', paragraph_text) if s.strip()]
 
         word_index = 0
         for s_text in raw_sentences:
@@ -158,6 +185,8 @@ def _process_with_easyocr(image):
 
     return ocr_data
 
+
+# Görüntüyü PaddleOCR ile işle
 def _process_with_paddleocr(image):
     ocr = _get_paddleocr_reader()
     result = ocr.ocr(image)
@@ -219,19 +248,37 @@ def _process_with_paddleocr(image):
             
     if current_group:
         groups.append(current_group)
+
+    # Nokta, ünlem veya soru işaretiyle bitmeyen satır gruplarını birleştir
+    merged_groups = []
+    for group in groups:
+        group_text = " ".join(item["text"] for item in group)
+        if not group_text.strip():
+            continue
+            
+        if merged_groups and merged_groups[-1]["text"].strip() and merged_groups[-1]["text"].strip()[-1] not in {'.', '!', '?'}:
+            merged_groups[-1]["lines"].extend(group)
+            merged_groups[-1]["text"] += " " + group_text
+        else:
+            merged_groups.append({
+                "lines": group,
+                "text": group_text
+            })
         
     ocr_data = []
     
-    # Convert groups to sentences (EasyOCR format)
-    for group in groups:
-        paragraph_text = " ".join(item["text"] for item in group)
+    # Grupları cümlelere dönüştür (EasyOCR formatında)
+    for m_group in merged_groups:
+        paragraph_text = m_group["text"]
+        group = m_group["lines"]
         
-        # Gather all words using the same function used for EasyOCR
+        # EasyOCR'daki kelime toplama fonksiyonunun aynısını kullan
         all_words = []
         for item in group:
             all_words.extend(_split_word_boxes(item["text"], item["x"], item["y"], item["w"], item["h"]))
             
-        raw_sentences = [s.strip() for s in re.split(r'(?<=\.)\s*', paragraph_text) if s.strip()]
+        # Cümleleri . ! ? işaretlerine göre ayır
+        raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s*', paragraph_text) if s.strip()]
         
         word_index = 0
         for s_text in raw_sentences:
@@ -274,11 +321,73 @@ def _process_with_paddleocr(image):
             
     return ocr_data
 
+
+# Görüntüyü OCR öncesinde iyileştir
+def preprocess_image(image):
+
+    if image is None:
+        return None, 1.0
+
+    h, w = image.shape[:2]
+
+    # 1) Akıllı Yeniden Boyutlandırma (Smart Resizing)
+    # Büyük kamera fotoğrafları hızı aşırı düşürür, çok küçük resimler ise okunamaz.
+    max_dim = 1800
+    min_dim = 600
+    scale = 1.0
+
+    if max(h, w) > max_dim:
+        scale = max_dim / max(h, w)
+        image = cv2.resize(image, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    elif min(h, w) < min_dim:
+        scale = min_dim / min(h, w)
+        image = cv2.resize(image, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
+
+    # 2) YCrCb Renk Uzayında Yerel Kontrast İyileştirme (CLAHE)
+    # Sert siyah-beyaz binarization (threshold) derin öğrenme modellerinin (EasyOCR/PaddleOCR)
+    # doğruluk oranını düşürür. Bunun yerine renkler korunur ve sadece parlaklık (Y) dengelenir.
+    ycrcb = cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb)
+    y, cr, cb = cv2.split(ycrcb)
+    
+    # clipLimit=1.5 ile parlamayı ve gürültü artışını önler.
+    clahe = cv2.createCLAHE(clipLimit=1.5, tileGridSize=(8, 8))
+    y_enhanced = clahe.apply(y)
+    
+    ycrcb_enhanced = cv2.merge([y_enhanced, cr, cb])
+    enhanced = cv2.cvtColor(ycrcb_enhanced, cv2.COLOR_YCrCb2BGR)
+
+    # 3) Kenar Koruyucu Yumuşatma (Bilateral Filter)
+    # Standart medyan/gaussian filtreler harf kenarlarını yuvarlatarak OCR'ı zorlaştırır.
+    # Bilateral filtre ise düz zeminlerdeki gürültüyü silerken metin sınırlarını keskin tutar.
+    processed = cv2.bilateralFilter(enhanced, d=5, sigmaColor=50, sigmaSpace=50)
+
+    return processed, scale
+
+
+# Görüntüyü OCR işleminden geçir ve sonuçları getir
 def process_image_for_ocr(image_bytes: bytes, engine: str = "easyocr"):
    
     image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
-    
+    processed, scale = preprocess_image(image)
+
     if engine.lower() == "paddleocr":
-        return _process_with_paddleocr(image)
-        
-    return _process_with_easyocr(image)
+        ocr_data = _process_with_paddleocr(processed)
+    else:
+        ocr_data = _process_with_easyocr(processed)
+
+    # Ölçeklendirmeyi geri alarak kutucuk koordinatlarını orijinal resme hizalanır
+    if scale != 1.0:
+        inv_scale = 1.0 / scale
+        for item in ocr_data:
+            item["box"]["x"] = int(item["box"]["x"] * inv_scale)
+            item["box"]["y"] = int(item["box"]["y"] * inv_scale)
+            item["box"]["width"] = int(item["box"]["width"] * inv_scale)
+            item["box"]["height"] = int(item["box"]["height"] * inv_scale)
+            
+            for w_box in item.get("words", []):
+                w_box["box"]["x"] = int(w_box["box"]["x"] * inv_scale)
+                w_box["box"]["y"] = int(w_box["box"]["y"] * inv_scale)
+                w_box["box"]["width"] = int(w_box["box"]["width"] * inv_scale)
+                w_box["box"]["height"] = int(w_box["box"]["height"] * inv_scale)
+
+    return ocr_data

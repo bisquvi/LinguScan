@@ -18,17 +18,14 @@ from typing import List, Optional
 router = APIRouter()
 
 
-# ── Hızlı çeviri endpoint'i ──────────────────────────────────────────────────
+# Hızlıca kelime çevirisi yap
 @router.post("/translate/quick", response_model=QuickTranslationResponse)
 async def translate_quick(
     req: TranslationRequest,
     db: Session = Depends(get_db),
     current_user: Optional[models.User] = Depends(get_optional_current_user),
 ):
-    """
-    Yalnızca çeviriyi döner (anlam/örnek yok).
-    Çok hızlı — kullanıcı anında çeviriyi görür.
-    """
+
     provider_key = req.provider
     if not provider_key:
         if current_user:
@@ -47,14 +44,10 @@ async def translate_quick(
     return QuickTranslationResponse(translation=translated_text, provider_used=provider_used)
 
 
-# ── Anlam + örnek cümle endpoint'i ──────────────────────────────────────────
+# Kelimenin sözlük anlamını ve örnek cümlesini getir
 @router.post("/translate/enrich", response_model=EnrichResponse)
 async def translate_enrich(req: TranslationRequest):
-    """
-    Kelime için anlam ve örnek cümle döner.
-    Önce Free Dictionary API, bulunamazsa Ollama.
-    Sadece is_word=True istekleri için anlamlı; cümleler için Ollama kullanılır.
-    """
+
     result = await get_word_details(req.text, use_ollama_fallback=True)
     return EnrichResponse(
         meaning=result.get("meaning", ""),
@@ -65,6 +58,7 @@ async def translate_enrich(req: TranslationRequest):
 
 
 
+# Görüntüden metin çıkar ve işle
 @router.post("/process-image", response_model=List[OCRResult])
 async def upload_image(
     file: UploadFile = File(...),
@@ -74,6 +68,7 @@ async def upload_image(
     return process_image_for_ocr(contents, engine=engine)
 
 
+# Kapsamlı metin çevirisi yap
 @router.post("/translate", response_model=TranslationResponse)
 async def translate_text(
     req: TranslationRequest,

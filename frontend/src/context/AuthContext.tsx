@@ -59,6 +59,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadUser();
     }, []);
 
+    useEffect(() => {
+        const interceptor = apiClient.interceptors.response.use(
+            (response) => response,
+            async (error) => {
+                if (error.response && error.response.status === 401) {
+                    setUser(null);
+                    await clearStoredUser();
+                }
+                return Promise.reject(error);
+            }
+        );
+        return () => {
+            apiClient.interceptors.response.eject(interceptor);
+        };
+    }, []);
+
     const login = async (userData: User) => {
         setUser(userData);
         applyAuthHeader(userData.token);

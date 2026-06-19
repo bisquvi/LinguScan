@@ -8,7 +8,6 @@ TIMEOUT = 30.0  # Ollama can be slow on CPU; generous timeout as last-resort fal
 
 
 class OllamaTranslateProvider(TranslationProvider):
-    """Ollama (local LLM) translation-only provider — used as final fallback."""
 
     name = "ollama"
 

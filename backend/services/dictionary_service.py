@@ -1,12 +1,3 @@
-"""
-Dictionary Service
-------------------
-Free Dictionary API'sinden kelime anlamı ve örnek cümle getirir.
-- İngilizce anlamı deep-translator ile Türkçeye çevirir.
-- Örnek cümle API'de yoksa Ollama ile üretir.
-- API'de kelime bulunamazsa (OCR hatası vb.) tamamen Ollama'ya yönlendirir.
-"""
-
 import asyncio
 import httpx
 
@@ -14,12 +5,9 @@ FREE_DICT_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
 TIMEOUT = 8.0
 
 
+# Kelimeyi Free Dictionary API üzerinden getir
 async def _fetch_from_free_dict(word: str) -> dict | None:
-    """
-    Free Dictionary API'den İngilizce tanım ve örnek cümle getirir.
-    Başarılıysa {'meaning_en': str, 'example': str} döner.
-    Bulunamazsa None döner.
-    """
+
     url = FREE_DICT_URL.format(word=word.strip().lower())
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         try:
@@ -60,7 +48,6 @@ async def _fetch_from_free_dict(word: str) -> dict | None:
 
 
 def _translate_meaning_to_turkish(meaning_en: str) -> str:
-    """deep-translator ile İngilizce anlamı Türkçeye çevirir (senkron)."""
     try:
         from deep_translator import GoogleTranslator
         translated = GoogleTranslator(source="en", target="tr").translate(meaning_en)
@@ -71,10 +58,6 @@ def _translate_meaning_to_turkish(meaning_en: str) -> str:
 
 
 async def _generate_example_with_ollama(word: str) -> str:
-    """
-    Ollama'dan yalnızca bir örnek cümle üretir.
-    Daha küçük prompt → daha hızlı.
-    """
     import os
     import httpx as _httpx
 
@@ -108,18 +91,9 @@ async def _generate_example_with_ollama(word: str) -> str:
             return ""
 
 
+# Kelimenin detaylarını sözlük veya yapay zeka aracılığıyla getir
 async def get_word_details(word: str, use_ollama_fallback: bool = True) -> dict:
-    """
-    Kelime için Türkçe anlam ve İngilizce örnek cümle döner.
 
-    Akış:
-    1. Free Dictionary API → İngilizce tanım + örnek
-       a. Tanımı deep-translator ile Türkçeye çevir
-       b. Örnek yoksa Ollama'dan üret
-    2. API'de kelime yoksa → Ollama'dan hem anlam (Türkçe) hem örnek al
-
-    Returns: {'meaning': str (Türkçe), 'example': str (İngilizce), 'source': str}
-    """
     is_single_word = len(word.strip().split()) == 1
 
     if is_single_word:
@@ -146,7 +120,7 @@ async def get_word_details(word: str, use_ollama_fallback: bool = True) -> dict:
         else:
             print(f"[DictionaryService] '{word}' → Dictionary MISS → Ollama")
 
-    # Tamamen Ollama'ya düş (kelime bulunamadı veya çok kelimeli ifade)
+    #kelime dictionary apide bulunamadı veya çok kelimeli ifade
     if use_ollama_fallback:
         from services.ai_service import get_meaning_and_example
         ollama_result = await get_meaning_and_example(word, is_word=is_single_word)

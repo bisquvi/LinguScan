@@ -8,7 +8,6 @@ TIMEOUT = 3.0
 
 
 class YandexTranslateProvider(TranslationProvider):
-    """Yandex Cloud Translate API provider."""
 
     name = "yandex"
 

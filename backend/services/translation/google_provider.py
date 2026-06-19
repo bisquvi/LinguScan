@@ -8,7 +8,6 @@ TIMEOUT = 3.0
 
 
 class GoogleTranslateProvider(TranslationProvider):
-    """Google Cloud Translation API v2 provider."""
 
     name = "google"
 
