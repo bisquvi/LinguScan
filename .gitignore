@@ -33,6 +33,7 @@ venv.bak/
 
 # Logs and temp files
 *.log
+*.db
 backend_logs.txt
 ocr_kodlari.txt
 

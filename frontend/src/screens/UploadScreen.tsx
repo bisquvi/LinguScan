@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { colors, radius } from '../theme';
 import {
     View, Text, StyleSheet, ActivityIndicator,
-    Modal, TouchableOpacity, Platform, FlatList, ScrollView, Image, Animated, Alert, Dimensions
+    Modal, TouchableOpacity, Platform, FlatList, ScrollView, Image, Animated, Dimensions
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -10,17 +10,17 @@ import { apiClient } from '../api/client';
 import ImageOCRViewer from '../components/ImageOCRViewer';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext, getGalleryStorageKey } from '../context/AuthContext';
 import LoginModal from '../components/LoginModal';
 import { RootStackParamList } from '../types/navigation';
 import { OCRResult, ViewMode } from '../types/ocr';
 import { showAlert } from '../utils/alert';
-import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu, Type, AlignLeft, FileText, BarChart2, ChevronRight, Wrench } from 'lucide-react-native';
+import { speakText } from '../utils/speech';
+import { ImageIcon, ImagePlus, Library, PenTool, Settings, User, LogOut, BookOpen, Check, X, Menu, Type, AlignLeft, FileText, BarChart2, ChevronRight, Wrench, Camera, Sparkles, Volume2 } from 'lucide-react-native';
 
 const { width: SCREEN_W, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const IS_MOBILE = SCREEN_W < 768;
 
-const GALLERY_KEY = 'gallery_history';
 const MAX_GALLERY = 5;
 
 interface GalleryItem {
@@ -103,6 +103,8 @@ export default function UploadScreen() {
     const [selectedText, setSelectedText] = useState('');
     const [translation, setTranslation] = useState({
         t: '', m: '', example: '', provider: '',
+        phonetic: '' as string | null,
+        audioUrl: '' as string | null,
         loadingTranslation: false,  // çeviri geliyor
         loadingEnrich: false,       // anlam/örnek geliyor
     });
@@ -122,21 +124,69 @@ export default function UploadScreen() {
 
     const navigation = useNavigation<NavigationProp>();
     const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const activeBlobUrlRef = useRef<string | null>(null);
+
     const requestLogin = () => {
         showAlert('Giriş Gerekli', 'Bu işlem için lütfen giriş yapınız.');
         setLoginModalVisible(true);
     };
 
-    // ── Gallery helpers ─────────────────────────────────────────────
+    const setManagedImageUri = (uri: string | null) => {
+        if (Platform.OS === 'web' && activeBlobUrlRef.current && activeBlobUrlRef.current !== uri) {
+            URL.revokeObjectURL(activeBlobUrlRef.current);
+            activeBlobUrlRef.current = null;
+        }
+        if (Platform.OS === 'web' && uri && uri.startsWith('blob:')) {
+            activeBlobUrlRef.current = uri;
+        }
+        setImageUri(uri);
+    };
+
+    // ── Gallery helpers (scoped per user for privacy) ───────────────
+    const galleryStorageKey = getGalleryStorageKey(user?.id);
+
     useEffect(() => {
         loadGallery();
+    }, [galleryStorageKey]);
+
+    useEffect(() => {
+        return () => {
+            if (Platform.OS === 'web' && activeBlobUrlRef.current) {
+                URL.revokeObjectURL(activeBlobUrlRef.current);
+            }
+        };
     }, []);
+
+    // Web Ctrl+V clipboard image paste support
+    useEffect(() => {
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+        const onPaste = (event: ClipboardEvent) => {
+            const items = event.clipboardData?.items;
+            if (!items) return;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (file) {
+                        const uri = URL.createObjectURL(file);
+                        setManagedImageUri(uri);
+                        void processImageWeb(file, uri);
+                        break;
+                    }
+                }
+            }
+        };
+        window.addEventListener('paste', onPaste);
+        return () => window.removeEventListener('paste', onPaste);
+    }, [galleryStorageKey]);
 
     const loadGallery = async () => {
         try {
-            const raw = await AsyncStorage.getItem(GALLERY_KEY);
-            if (raw) setGallery(JSON.parse(raw));
-        } catch { }
+            const raw = await AsyncStorage.getItem(galleryStorageKey);
+            setGallery(raw ? JSON.parse(raw) : []);
+        } catch {
+            setGallery([]);
+        }
     };
 
     const blobToBase64 = (blobUrl: string): Promise<string> => {
@@ -159,19 +209,22 @@ export default function UploadScreen() {
             if (uri.startsWith('blob:')) {
                 base64 = await blobToBase64(uri);
             }
+            // Skip oversized base64 strings (>1.5MB) to prevent localStorage QuotaExceededError
+            if (Platform.OS === 'web' && base64.length > 1_500_000) {
+                return;
+            }
             const item: GalleryItem = { base64, ocrData: ocr, timestamp: Date.now() };
             const updated = [item, ...gallery.filter(g => g.base64 !== base64)].slice(0, MAX_GALLERY);
             setGallery(updated);
-            await AsyncStorage.setItem(GALLERY_KEY, JSON.stringify(updated));
+            await AsyncStorage.setItem(galleryStorageKey, JSON.stringify(updated));
         } catch { }
     };
 
     const selectFromGallery = (item: GalleryItem) => {
-        // Force re-mount of ImageOCRViewer even if same image is re-selected
-        setImageUri(null);
+        setManagedImageUri(null);
         setOcrData([]);
         setTimeout(() => {
-            setImageUri(item.base64);
+            setManagedImageUri(item.base64);
             setOcrData(item.ocrData);
             setViewMode('words');
             setZoomScale(1);
@@ -185,16 +238,56 @@ export default function UploadScreen() {
         setTimeout(() => setToast(null), 3000);
     };
 
-    // ── Web file picker ────────────────────────────────────────────
+    // ── Web file picker & Demo sample ────────────────────────────
     const pickImageWeb = () => fileInputRef.current?.click();
 
     const onWebFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
         const uri = URL.createObjectURL(file);
-        setImageUri(uri);
-        processImageWeb(file, uri);
+        setManagedImageUri(uri);
+        void processImageWeb(file, uri);
         event.target.value = '';
+    };
+
+    const loadDemoSample = async () => {
+        if (Platform.OS !== 'web' || typeof document === 'undefined') {
+            showAlert('Örnek Görsel', 'Lütfen galeriden veya kameradan bir İngilizce metin görseli seçin.');
+            return;
+        }
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 960;
+            canvas.height = 540;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#111827';
+            ctx.font = 'bold 34px Georgia, serif';
+            ctx.fillText('The Power of Consistent Reading', 54, 88);
+            ctx.font = '28px Georgia, serif';
+            const lines = [
+                'Every morning, Clara opened her favorite notebook and',
+                'discovered fascinating words hidden inside classic novels.',
+                'Curiosity and patience gradually transformed difficult',
+                'sentences into effortless everyday conversations.',
+            ];
+            lines.forEach((line, idx) => {
+                ctx.fillText(line, 54, 165 + idx * 64);
+            });
+
+            canvas.toBlob((blob) => {
+                if (!blob) return;
+                const demoFile = new File([blob], 'linguscan_demo.png', { type: 'image/png' });
+                const uri = URL.createObjectURL(demoFile);
+                setManagedImageUri(uri);
+                void processImageWeb(demoFile, uri);
+            }, 'image/png');
+        } catch {
+            showToast('Örnek görsel oluşturulamadı.', false);
+        }
     };
 
     const processImageWeb = async (file: File, uri: string) => {
@@ -205,14 +298,16 @@ export default function UploadScreen() {
         try {
             const formData = new FormData();
             formData.append('file', file, file.name);
-            const engine = await AsyncStorage.getItem('ocr_engine') || 'easyocr';
+            const engine = (await AsyncStorage.getItem('ocr_engine')) || 'easyocr';
             const response = await apiClient.post(`/process-image?engine=${engine}`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
+                timeout: 120000,
             });
             setOcrData(response.data);
             await saveToGallery(uri, response.data);
-        } catch {
-            showToast('Görüntü işlenemedi. Backend loglarını kontrol et.', false);
+        } catch (err: any) {
+            const msg = err?.response?.data?.detail || 'Görüntü işlenemedi. Lütfen tekrar deneyin.';
+            showToast(msg, false);
         } finally {
             setLoading(false);
         }
@@ -222,11 +317,28 @@ export default function UploadScreen() {
         if (Platform.OS === 'web') { pickImageWeb(); return; }
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
-            quality: 0.8,
+            quality: 0.85,
         });
         if (!result.canceled) {
-            setImageUri(result.assets[0].uri);
-            processImageMobile(result.assets[0]);
+            setManagedImageUri(result.assets[0].uri);
+            void processImageMobile(result.assets[0]);
+        }
+    };
+
+    const takePhoto = async () => {
+        if (Platform.OS === 'web') { pickImageWeb(); return; }
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+            showAlert('Kamera İzni Gerekli', 'Fotoğraf çekebilmek için kamera izni vermelisiniz.');
+            return;
+        }
+        const result = await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            quality: 0.85,
+        });
+        if (!result.canceled) {
+            setManagedImageUri(result.assets[0].uri);
+            void processImageMobile(result.assets[0]);
         }
     };
 
@@ -238,14 +350,16 @@ export default function UploadScreen() {
         try {
             const formData = new FormData();
             formData.append('file', { uri: asset.uri, name: 'upload.jpg', type: 'image/jpeg' } as any);
-            const engine = await AsyncStorage.getItem('ocr_engine') || 'easyocr';
+            const engine = (await AsyncStorage.getItem('ocr_engine')) || 'easyocr';
             const response = await apiClient.post(`/process-image?engine=${engine}`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
+                timeout: 120000,
             });
             setOcrData(response.data);
-            saveToGallery(asset.uri, response.data);
-        } catch {
-            showToast('Görüntü işlenemedi.', false);
+            void saveToGallery(asset.uri, response.data);
+        } catch (err: any) {
+            const msg = err?.response?.data?.detail || 'Görüntü işlenemedi.';
+            showToast(msg, false);
         } finally {
             setLoading(false);
         }
@@ -256,48 +370,78 @@ export default function UploadScreen() {
         const isWord = !text.includes(' ');
         const formattedText = isWord ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase() : text;
         setSelectedText(formattedText);
-        setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
+        setTranslation({
+            t: '', m: '', example: '', provider: '',
+            phonetic: null, audioUrl: null,
+            loadingTranslation: true, loadingEnrich: false,
+        });
         setTranslationVisible(true);
+
+        const sourceLang = (await AsyncStorage.getItem('source_lang')) || 'en';
+        const targetLang = (await AsyncStorage.getItem('target_lang')) || 'tr';
 
         // ── Aşama 1: Sadece çeviri (hızlı) ─────────────────────────
         try {
-            const resp = await apiClient.post('/translate/quick', { text: formattedText, is_word: isWord });
+            const resp = await apiClient.post('/translate/quick', {
+                text: formattedText,
+                is_word: isWord,
+                source_lang: sourceLang,
+                target_lang: targetLang,
+            });
             setTranslation(prev => ({
                 ...prev,
                 t: resp.data.translation,
                 provider: resp.data.provider_used ?? '',
                 loadingTranslation: false,
-                loadingEnrich: isWord, // sadece kelimeler için anlam/örnek al
+                loadingEnrich: isWord,
             }));
         } catch {
             setTranslation(prev => ({ ...prev, t: 'Çeviri başarısız', loadingTranslation: false, loadingEnrich: false }));
             return;
         }
 
-        // ── Aşama 2: Anlam + örnek (dictionary veya ollama) ─────────
+        // ── Aşama 2: Anlam + örnek + telaffuz ──────────────────────
         if (isWord) {
             try {
-                const enrichResp = await apiClient.post('/translate/enrich', { text: formattedText, is_word: true });
+                const enrichResp = await apiClient.post('/translate/enrich', {
+                    text: formattedText,
+                    is_word: true,
+                    source_lang: sourceLang,
+                    target_lang: targetLang,
+                });
                 setTranslation(prev => ({
                     ...prev,
                     m: enrichResp.data.meaning ?? '',
                     example: enrichResp.data.example ?? '',
+                    phonetic: enrichResp.data.phonetic ?? null,
+                    audioUrl: enrichResp.data.audio_url ?? null,
                     loadingEnrich: false,
                 }));
             } catch {
-                setTranslation(prev => ({ ...prev, m: 'Anlam alınamadı.', loadingEnrich: false }));
+                setTranslation(prev => ({ ...prev, m: '', loadingEnrich: false }));
             }
         }
     };
 
     const handleSentencePress = async (text: string) => {
         setSelectedText(text);
-        setTranslation({ t: '', m: '', example: '', provider: '', loadingTranslation: true, loadingEnrich: false });
+        setTranslation({
+            t: '', m: '', example: '', provider: '',
+            phonetic: null, audioUrl: null,
+            loadingTranslation: true, loadingEnrich: false,
+        });
         setSentenceTranslationVisible(true);
 
-        // ── Aşama 1: Sadece çeviri ───────────────────────────────────
+        const sourceLang = (await AsyncStorage.getItem('source_lang')) || 'en';
+        const targetLang = (await AsyncStorage.getItem('target_lang')) || 'tr';
+
         try {
-            const resp = await apiClient.post('/translate/quick', { text, is_word: false });
+            const resp = await apiClient.post('/translate/quick', {
+                text,
+                is_word: false,
+                source_lang: sourceLang,
+                target_lang: targetLang,
+            });
             setTranslation(prev => ({
                 ...prev,
                 t: resp.data.translation,
@@ -354,7 +498,7 @@ export default function UploadScreen() {
                 await apiClient.post(`/decks/${deck.id}/cards`, {
                     front: selectedText,
                     back: translation.t,
-                    context: translation.m,
+                    context: translation.example || translation.m || undefined,
                 });
                 setDeckPickerVisible(false);
                 setTranslationVisible(false);
@@ -406,9 +550,16 @@ export default function UploadScreen() {
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         style={[styles.dropdownItem, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}
+                                        onPress={() => { setMenuOpen(false); void takePhoto(); }}
+                                    >
+                                        <Camera size={18} color={colors.textPrimary} />
+                                        <Text style={styles.dropdownItemText}>Kamera ile Tara</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[styles.dropdownItem, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}
                                         onPress={() => {
                                             setMenuOpen(false);
-                                            if (!user) { Alert.alert('Erişim Engellendi', 'Lütfen giriş yapınız.'); return; }
+                                            if (!user) { requestLogin(); return; }
                                             navigation.navigate('Decks');
                                         }}
                                     >
@@ -419,7 +570,7 @@ export default function UploadScreen() {
                                         style={[styles.dropdownItem, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}
                                         onPress={() => {
                                             setMenuOpen(false);
-                                            if (!user) { Alert.alert('Erişim Engellendi', 'Lütfen giriş yapınız.'); return; }
+                                            if (!user) { requestLogin(); return; }
                                             navigation.navigate('SentenceDecks');
                                         }}
                                     >
@@ -451,14 +602,14 @@ export default function UploadScreen() {
                             <Text style={styles.headerBtnText}>Görsel Seç</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.headerBtn, styles.decksBtn, { flexDirection: 'row', alignItems: 'center', gap: 6 }]} onPress={() => {
-                            if (!user) { Alert.alert('Erişim Engellendi', 'Bu işlem için lütfen giriş yapınız.'); return; }
+                            if (!user) { requestLogin(); return; }
                             navigation.navigate('Decks');
                         }}>
                             <Library size={16} color={colors.bg} />
                             <Text style={styles.headerBtnText}>Destelerim</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.headerBtn, styles.sentenceDecksBtn, { flexDirection: 'row', alignItems: 'center', gap: 6 }]} onPress={() => {
-                            if (!user) { Alert.alert('Erişim Engellendi', 'Bu işlem için lütfen giriş yapınız.'); return; }
+                            if (!user) { requestLogin(); return; }
                             navigation.navigate('SentenceDecks');
                         }}>
                             <PenTool size={16} color={colors.bg} />
@@ -565,11 +716,11 @@ export default function UploadScreen() {
                     </View>
                 )}
 
-                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ minHeight: SCREEN_HEIGHT * 1.5 }}>
-                    {(!imageUri && loading) && <ActivityIndicator size="large" color="#1DB954" style={styles.loader} />}
+                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 40 }}>
+                    {(!imageUri && loading) && <ActivityIndicator size="large" color={colors.primary} style={styles.loader} />}
 
                     {imageUri && (
-                        <View style={{ height: SCREEN_HEIGHT - 120 }}>
+                        <View style={{ height: Math.max(420, SCREEN_HEIGHT - 160) }}>
                             <ImageOCRViewer
                                 imageUri={imageUri}
                                 ocrData={ocrData}
@@ -580,8 +731,8 @@ export default function UploadScreen() {
                                 zoomScale={zoomScale}
                             />
                             {loading && (
-                                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', zIndex: 10 }]}>
-                                    <ActivityIndicator size="large" color="#1DB954" />
+                                <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', zIndex: 10 }]}>
+                                    <ActivityIndicator size="large" color={colors.primary} />
                                     <Text style={{ color: '#fff', marginTop: 12, fontWeight: 'bold', fontSize: 16 }}>Metinler taranıyor...</Text>
                                 </View>
                             )}
@@ -589,13 +740,48 @@ export default function UploadScreen() {
                     )}
 
                     {!imageUri && !loading && (
-                        <View style={[styles.placeholder, { height: SCREEN_HEIGHT - 120 }]}>
-                            <ImageIcon size={IS_MOBILE ? 56 : 72} color={colors.textMuted} style={{ marginBottom: 20 }} />
+                        <View style={[styles.placeholder, { minHeight: IS_MOBILE ? 300 : 360, paddingVertical: 40 }]}>
+                            <ImageIcon size={IS_MOBILE ? 52 : 64} color={colors.textMuted} style={{ marginBottom: 16 }} />
                             <Text style={styles.placeholderText}>Kelime öğrenmek için bir görsel seç</Text>
+                            <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center', marginTop: 8, marginBottom: 22 }}>
+                                {Platform.OS === 'web'
+                                    ? 'Bir görsel yükleyebilir veya ekran görüntüsünü Ctrl+V ile doğrudan yapıştırabilirsin.'
+                                    : 'Galerinden bir fotoğraf seç veya kameranla kitap sayfası tara.'}
+                            </Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
+                                <TouchableOpacity
+                                    style={[styles.headerBtn, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 20 }]}
+                                    onPress={pickImage}
+                                >
+                                    <ImagePlus size={18} color={colors.bg} />
+                                    <Text style={[styles.headerBtnText, { fontSize: 14 }]}>Görsel Seç</Text>
+                                </TouchableOpacity>
+
+                                {Platform.OS !== 'web' ? (
+                                    <TouchableOpacity
+                                        style={[styles.headerBtn, styles.decksBtn, { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 20 }]}
+                                        onPress={() => void takePhoto()}
+                                    >
+                                        <Camera size={18} color={colors.bg} />
+                                        <Text style={[styles.headerBtnText, { fontSize: 14 }]}>Kamera ile Tara</Text>
+                                    </TouchableOpacity>
+                                ) : (
+                                    <TouchableOpacity
+                                        style={{
+                                            flexDirection: 'row', alignItems: 'center', gap: 8,
+                                            paddingVertical: 12, paddingHorizontal: 20,
+                                            borderRadius: radius.full, borderWidth: 1.5,
+                                            borderColor: colors.primary, backgroundColor: colors.primaryDim,
+                                        }}
+                                        onPress={() => void loadDemoSample()}
+                                    >
+                                        <Sparkles size={17} color={colors.primary} />
+                                        <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 14 }}>Örnek Görselle Dene</Text>
+                                    </TouchableOpacity>
+                                )}
+                            </View>
                         </View>
                     )}
-                    
-                    <View style={{ flex: 1 }} />
 
                     {/* ── Özellikler ─────────────────────────────── */}
                     <View style={featureCardStyles.section}>
@@ -613,7 +799,10 @@ export default function UploadScreen() {
                             </View>
                             <TouchableOpacity
                                 style={[featureCardStyles.goBtn, { backgroundColor: 'rgba(181,225,139,0.15)', borderColor: 'rgba(181,225,139,0.35)' }]}
-                                onPress={() => navigation.navigate('VocabularyLibrary')}
+                                onPress={() => {
+                                    if (!user) { requestLogin(); return; }
+                                    navigation.navigate('VocabularyLibrary');
+                                }}
                                 activeOpacity={0.7}
                             >
                                 <ChevronRight size={18} color={colors.primary} />
@@ -633,7 +822,10 @@ export default function UploadScreen() {
                             </View>
                             <TouchableOpacity
                                 style={[featureCardStyles.goBtn, { backgroundColor: 'rgba(240,255,194,0.12)', borderColor: 'rgba(240,255,194,0.30)' }]}
-                                onPress={() => navigation.navigate('Stats')}
+                                onPress={() => {
+                                    if (!user) { requestLogin(); return; }
+                                    navigation.navigate('Stats');
+                                }}
                                 activeOpacity={0.7}
                             >
                                 <ChevronRight size={18} color={colors.secondary} />
@@ -676,13 +868,27 @@ export default function UploadScreen() {
             )}
 
             {/* ── Translation Card Modal ──────────────── */}
-            <Modal visible={translationVisible} transparent animationType="slide">
+            <Modal visible={translationVisible} transparent animationType="slide" onRequestClose={() => setTranslationVisible(false)}>
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         {!!translation.provider && !translation.loadingTranslation && (
                             <Text style={styles.providerBadge}>{translation.provider}</Text>
                         )}
-                        <Text style={styles.originalText}>{selectedText}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 12 }}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={[styles.originalText, { marginBottom: 2 }]}>{selectedText}</Text>
+                                {!!translation.phonetic && (
+                                    <Text style={{ fontSize: 13, color: colors.textMuted }}>{translation.phonetic}</Text>
+                                )}
+                            </View>
+                            <TouchableOpacity
+                                style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryDim, alignItems: 'center', justifyContent: 'center' }}
+                                onPress={() => void speakText(selectedText, 'en', translation.audioUrl)}
+                                accessibilityLabel="Kelimeyi seslendir"
+                            >
+                                <Volume2 size={20} color={colors.primary} />
+                            </TouchableOpacity>
+                        </View>
 
                         {translation.loadingTranslation ? (
                             <View style={{ alignItems: 'center', marginVertical: 24 }}>
@@ -741,12 +947,22 @@ export default function UploadScreen() {
             </Modal>
 
             {/* ── Sentence Translation Card Modal ──────────────── */}
-            <Modal visible={sentenceTranslationVisible} transparent animationType="slide">
+            <Modal visible={sentenceTranslationVisible} transparent animationType="slide" onRequestClose={() => setSentenceTranslationVisible(false)}>
                 <View style={styles.sentenceModalOverlay}>
                     <View style={styles.sentenceModalContent}>
                         {!!translation.provider && !translation.loadingTranslation && (
                             <Text style={styles.providerBadge}>{translation.provider}</Text>
                         )}
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+                            <TouchableOpacity
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.full, backgroundColor: colors.primaryDim }}
+                                onPress={() => void speakText(selectedText, 'en')}
+                            >
+                                <Volume2 size={15} color={colors.primary} />
+                                <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Dinle</Text>
+                            </TouchableOpacity>
+                        </View>
 
                         <View style={styles.sentenceTextContainer}>
                             <ScrollView style={styles.sentenceOriginalScroll}>
@@ -787,7 +1003,7 @@ export default function UploadScreen() {
             </Modal>
 
             {/* ── Deck Picker Modal ───────────────────── */}
-            <Modal visible={deckPickerVisible} transparent animationType="slide">
+            <Modal visible={deckPickerVisible} transparent animationType="slide" onRequestClose={() => setDeckPickerVisible(false)}>
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <Text style={styles.modalTitle}>Hangi desteye ekleyelim?</Text>
@@ -838,7 +1054,7 @@ export default function UploadScreen() {
             </Modal>
 
             {/* ── Sentence Deck Picker Modal ───────────────────── */}
-            <Modal visible={sentenceDeckPickerVisible} transparent animationType="slide">
+            <Modal visible={sentenceDeckPickerVisible} transparent animationType="slide" onRequestClose={() => setSentenceDeckPickerVisible(false)}>
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <Text style={styles.modalTitle}>Hangi cümle destesine ekleyelim?</Text>
@@ -889,7 +1105,7 @@ export default function UploadScreen() {
             </Modal>
 
             {/* ── Gallery Modal ────────────────────────────── */}
-            <Modal visible={galleryVisible} transparent animationType="slide">
+            <Modal visible={galleryVisible} transparent animationType="slide" onRequestClose={() => setGalleryVisible(false)}>
                 <View style={styles.galleryOverlay}>
                     <View style={styles.galleryContent}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -953,9 +1169,9 @@ export default function UploadScreen() {
                 {/* Sat 1 (+) */}
                 <Animated.View style={[styles.satelliteBtnWrapper, { transform: [{ translateX: sat1X }, { translateY: sat1Y }, { scale: animation }] }]}>
                     <TouchableOpacity
-                        style={[styles.zoomBtn, !imageUri && styles.zoomBtnDisabled]}
-                        disabled={!imageUri}
-                        onPress={() => setZoomScale(prev => prev + 0.25)}
+                        style={[styles.zoomBtn, (!imageUri || zoomScale >= 3) && styles.zoomBtnDisabled]}
+                        disabled={!imageUri || zoomScale >= 3}
+                        onPress={() => setZoomScale(prev => Math.min(3, prev + 0.25))}
                     >
                         <Text style={styles.zoomBtnText}>+</Text>
                     </TouchableOpacity>
@@ -977,7 +1193,7 @@ export default function UploadScreen() {
                     <Animated.View style={[{
                         transform: [{ rotate: animation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) }]
                     }]}>
-                        {toolsOpen ? <X size={24} color="#fff" /> : <Wrench size={24} color="#fff" />}
+                        {toolsOpen ? <X size={24} color={colors.bg} /> : <Wrench size={24} color={colors.bg} />}
                     </Animated.View>
                 </TouchableOpacity>
             </View>
@@ -1061,7 +1277,7 @@ const styles = StyleSheet.create({
         width: 40, height: 40, borderRadius: 20,
         backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
     },
-    profileText: { fontSize: 16, fontWeight: '800', color: '#fff' },
+    profileText: { fontSize: 16, fontWeight: '800', color: colors.bg },
     dropdownMenu: {
         position: 'absolute', top: 46, left: 0,
         backgroundColor: colors.surface, borderRadius: radius.lg,

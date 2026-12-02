@@ -23,21 +23,35 @@ def _get_paddleocr_reader():
     return _paddleocr_reader
 
 
+# OCR motorlarının hazır olma durumunu getir
+def get_ocr_status() -> dict:
+    return {
+        "easyocr_ready": _easyocr_reader is not None,
+        "paddleocr_ready": _paddleocr_reader is not None,
+    }
+
+
 # OCR modellerini önceden yükle
 def preload_models():
     """Her iki OCR modelini uygulama başlarken yükler (eager load)."""
     global _easyocr_reader, _paddleocr_reader
 
-    print("[OCR] EasyOCR modeli yükleniyor...")
-    _easyocr_reader = easyocr.Reader(['en'])
-    print("[OCR] EasyOCR modeli hazır.")
+    try:
+        print("[OCR] EasyOCR modeli yükleniyor...")
+        _easyocr_reader = easyocr.Reader(['en'])
+        print("[OCR] EasyOCR modeli hazır.")
+    except Exception as exc:
+        print(f"[OCR] EasyOCR yüklenemedi: {exc}")
 
-    print("[OCR] PaddleOCR modeli yükleniyor...")
-    from paddleocr import PaddleOCR
-    _paddleocr_reader = PaddleOCR(use_angle_cls=True, lang='en', use_onnx=False)
-    print("[OCR] PaddleOCR modeli hazır.")
+    try:
+        print("[OCR] PaddleOCR modeli yükleniyor...")
+        from paddleocr import PaddleOCR
+        _paddleocr_reader = PaddleOCR(use_angle_cls=True, lang='en', use_onnx=False)
+        print("[OCR] PaddleOCR modeli hazır.")
+    except Exception as exc:
+        print(f"[OCR] PaddleOCR yüklenemedi: {exc}")
 
-    print("[OCR] Tüm modeller yüklendi, uygulama hazır.")
+    print("[OCR] Model ön yükleme tamamlandı.")
 
 
 # Bounding box formatını dikdörtgen koordinatlarına çevir
@@ -95,6 +109,8 @@ def _is_inside(word_box: dict, sx: int, sy: int, sw: int, sh: int, tolerance: in
 # Görüntüyü EasyOCR ile işle
 def _process_with_easyocr(image):
     reader = _get_easyocr_reader()
+    if reader is None:
+        raise RuntimeError("EasyOCR modeli hâlâ yükleniyor, lütfen birkaç saniye sonra tekrar deneyin.")
     #Pass 1: sentence / paragraph level 
     sentence_results = reader.readtext(image, paragraph=True)
 
@@ -189,6 +205,8 @@ def _process_with_easyocr(image):
 # Görüntüyü PaddleOCR ile işle
 def _process_with_paddleocr(image):
     ocr = _get_paddleocr_reader()
+    if ocr is None:
+        raise RuntimeError("PaddleOCR modeli hâlâ yükleniyor, lütfen birkaç saniye sonra tekrar deneyin veya Ayarlar'dan EasyOCR seçin.")
     result = ocr.ocr(image)
     
     if not result or not result[0]:
@@ -364,10 +382,22 @@ def preprocess_image(image):
     return processed, scale
 
 
+MAX_IMAGE_PIXELS = 25_000_000  # Prevent decompression bombs (~5000x5000)
+
+
 # Görüntüyü OCR işleminden geçir ve sonuçları getir
 def process_image_for_ocr(image_bytes: bytes, engine: str = "easyocr"):
-   
+    if not image_bytes:
+        raise ValueError("Boş görsel dosyası gönderildi.")
+
     image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("Geçersiz veya bozuk görsel dosyası.")
+
+    h, w = image.shape[:2]
+    if h <= 0 or w <= 0 or (h * w) > MAX_IMAGE_PIXELS:
+        raise ValueError("Görsel çözünürlüğü izin verilen sınırı aşıyor (en fazla 25 MP).")
+
     processed, scale = preprocess_image(image)
 
     if engine.lower() == "paddleocr":

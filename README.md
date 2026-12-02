@@ -1,128 +1,121 @@
 # LinguScan
 
-Yüklenen görsellerdeki İngilizce metinleri OCR ile algılayan, çeviren ve aralıklı tekrar (spaced repetition) mantığıyla kelime öğrenmeyi destekleyen full-stack bir uygulamadır.
+> **Read in Turkish / Türkçe Dokümantasyon:** [README.tr.md](./README.tr.md)
 
-## Özellikler
+**LinguScan** is an open-source, full-stack language learning platform that turns book pages, screenshots, web articles, and pasted text into interactive vocabulary & spaced-repetition (SM-2) flashcards.
 
--  **Çift OCR Motoru** — EasyOCR ve PaddleOCR arasında seçim yapılabilir
--  **Çeviri** — Birden fazla çeviri sağlayıcısı (Google, DeepL, MyMemory, LibreTranslate, Ollama)
--  **Kelime Desteği** — Kelimeleri ve cümleleri farklı destelere kaydet
--  **Quiz Modu** — Aralıklı tekrar (SRS) sistemi ile quiz
--  **Okuma Modu** — Görselden çıkarılan metni etkileşimli oku
--  **İstatistikler** — Öğrenme grafikleri ve haftalık ilerleme
+## Screenshots
 
-## OCR Motorları
+| OCR Scan, Instant Translation & IPA Pronunciation | Vocabulary Deck, TTS, Export & Sharing |
+| :---: | :---: |
+| ![OCR Scan & Translation](./docs/screenshots/ocr-scan.png) | ![Deck Detail & Anki/CSV Export](./docs/screenshots/deck-detail.png) |
 
-### EasyOCR
-- Python tabanlı, PyTorch destekli OCR kütüphanesi
-- Geniş dil desteği (80+ dil); bu projede `en` (İngilizce) kullanılmaktadır
-- CPU üzerinde de çalışır; GPU varsa otomatik olarak kullanır
-- Referans: [github.com/JaidedAI/EasyOCR](https://github.com/JaidedAI/EasyOCR)
+| Spaced Repetition (SM-2) Quiz Mode | Weekly Progress, Streak & Goal Analytics |
+| :---: | :---: |
+| ![Multiple-Choice Quiz](./docs/screenshots/quiz-screen.png) | ![Stats Dashboard](./docs/screenshots/stats-dashboard.png) |
 
-### PaddleOCR
-- Baidu tarafından geliştirilen, PaddlePaddle tabanlı OCR çerçevesi
-- Açı sınıflandırma (`use_angle_cls=True`) ve ONNX desteği ile esnek yapılandırma
-- Özellikle baskılı metinlerde yüksek doğruluk sağlar
-- Bu projede `lang='en'` ile İngilizce metinler için yapılandırılmıştır
-- Referans: [github.com/PaddlePaddle/PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
+## Key Features
 
-OCR motoru, uygulama içindeki **Ayarlar** ekranından kolayca değiştirilebilir.
+- **Dual OCR Engine** — Switch seamlessly between **EasyOCR** and **PaddleOCR**; supports gallery upload, mobile camera scan, Web `Ctrl+V` clipboard paste, and a 1-click Demo Sample.
+- **Multi-Provider Translation & Dictionary Enrichment** — Automatic fallback across Google Translate (free), MyMemory, DeepL, Google Cloud, Yandex, LibreTranslate, and local **Ollama** LLMs.
+- **Pronunciation Audio & IPA Phonetics** — Listen to native dictionary audio or Text-to-Speech (TTS) directly from translation popups, flashcards, and quizzes.
+- **Interactive Reading Mode** — Open web articles in a sanitized, SSRF-protected **Reader View** or paste any text for instant click-to-translate reading.
+- **Spaced Repetition (SM-2) Quizzes** — Recall & Multiple-Choice modes with **Due-Card Queue** filtering (`next_review`), duplicate-review protection, and difficulty tracking.
+- **Decks, Sharing & Export** — Create, edit, and organize word & sentence decks; import from Excel (`.xlsx`); export to **Anki (`.tsv`)**, **CSV**, or **JSON**; share & clone decks via share codes.
+- **Weekly Progress & Streak Analytics** — Track daily goals, study streaks, 7-day review charts, and hardest/best-known words.
+- **Cross-Platform Client** — Built with React Native & Expo for **Web**, **Android (APK)**, and **iOS**.
 
-## Klasör Yapısı
+## Architecture
 
+```mermaid
+flowchart LR
+    Client["Expo Client (Web / Android / iOS)"] -->|REST API + Bearer Auth| API["FastAPI Backend"]
+    API --> DB[(PostgreSQL 15)]
+    API --> OCR["EasyOCR / PaddleOCR (Threadpool)"]
+    API --> Trans["Translation Fallback Chain"]
+    API --> Ollama["Ollama Local LLM"]
+    API --> Reader["SSRF-Safe HTML Sanitizer (Reading Mode)"]
 ```
+
+## Project Structure
+
+```text
 .
-├── backend/                  # FastAPI — OCR, çeviri, SRS servisleri
-│   ├── routers/              # Endpoint grupları (auth, ocr, cards, ...)
-│   ├── services/
-│   │   ├── ocr_service.py    # EasyOCR & PaddleOCR entegrasyonu
-│   │   └── translation/      # Çeviri sağlayıcıları
+├── backend/
+│   ├── routers/              # auth, ocr, cards, sentences, library, settings, reading
+│   ├── services/             # ocr_service, srs_service, dictionary_service, rate_limiter, translation/
+│   ├── tests/                # pytest unit & integration tests
 │   ├── models.py
 │   ├── schemas.py
 │   ├── database.py
-│   └── requirements.txt
-├── frontend/                 # Expo / React Native istemcisi
+│   └── Dockerfile
+├── frontend/                 # Expo / React Native (Web, Android, iOS)
 │   ├── App.tsx
+│   ├── app.json & eas.json
 │   └── src/
-│       ├── screens/
+│       ├── api/
 │       ├── components/
-│       └── services/
-├── docker-compose.yml        # DB + Backend + Ollama
-└── .env.example              # Ortam değişkeni şablonu
+│       ├── context/
+│       ├── screens/
+│       ├── types/
+│       └── utils/
+├── .github/workflows/ci.yml  # GitHub Actions CI (pytest + tsc)
+├── docker-compose.yml        # PostgreSQL + FastAPI + Ollama
+├── schema.sql                # Standalone PostgreSQL schema
+└── .env.example
 ```
 
-## Kurulum
+## Quick Start
 
-### Gereksinimler
+### Prerequisites
 
-- Docker ve Docker Compose
-- Node.js 18+ (frontend için)
+- Docker & Docker Compose
+- Node.js 18+
 
-### 1. Ortam Değişkenlerini Ayarla
+### 1. Configure Environment Variables
 
-```cmd
+```bash
 cp .env.example .env
 ```
 
-`.env` dosyasını düzenleyerek veritabanı bilgilerini ve isteğe bağlı API anahtarlarını gir.
+Edit `.env` to set `POSTGRES_PASSWORD` and any optional translation API keys.
 
-### 2. Backend (Docker)
+### 2. Start Backend Stack (Docker)
 
-Proje kök dizininde:
-
-```cmd
+```bash
 docker compose up -d --build
 ```
 
-API varsayılan olarak `http://localhost:8000` adresinde açılır.  
-Swagger dokümantasyonu: `http://localhost:8000/docs`
+- API: `http://localhost:8000`
+- Swagger UI: `http://localhost:8000/docs`
+- Health endpoints: `GET /health/live` and `GET /health/ready`
 
-#### Ollama (LLM tabanlı çeviri / anlam zenginleştirme)
+### 3. Start Frontend (Expo)
 
-```cmd
-docker compose exec ollama ollama run llama3
-```
-
-GPU desteği için `docker-compose.yml` içindeki `deploy` bloklarındaki yorum satırlarını kendi ortamına göre aç.
-
-### 3. Frontend
-
-```cmd
+```bash
 cd frontend
 npm install
 npm start
 ```
 
-Tarayıcıda `http://localhost:8081` adresinden erişilebilir.
+- Web: `http://localhost:8081`
+- To point the frontend at a custom/production backend URL, set `EXPO_PUBLIC_API_URL=https://api.yourdomain.com`.
 
-## OCR Motoru Seçimi
+### Building an Android APK (EAS)
 
-Uygulama içinde **Ayarlar** ekranından motor değiştirilebilir. Alternatif olarak API seviyesinde:
-
+```bash
+cd frontend
+npx eas build -p android --profile preview
 ```
-POST /api/process-image?engine=easyocr
-POST /api/process-image?engine=paddleocr
-```
 
-| Motor | Hız | Doğruluk | GPU |
-|-------|-----|----------|-----|
-| EasyOCR | Orta | Yüksek | Opsiyonel |
-| PaddleOCR | Hızlı | Çok Yüksek | Opsiyonel |
+## Security Highlights
 
-## Kimlik Doğrulama
+- **Reading Mode SSRF/XSS Guard:** Validates URL schemes and DNS resolutions (including redirect hops) against private/loopback/internal IP ranges, sanitizes HTML, and renders web pages inside a sandboxed `iframe`.
+- **Session & Password Security:** `bcrypt` password hashing, SHA-256 hashed 30-day multi-device session tokens (`user_sessions`), per-session and logout-all revocation, and cascading account deletion.
+- **Abuse & Upload Protections:** Sliding-window rate limiting on auth/OCR/translation/reading/import endpoints, strict file-size/magic-byte/pixel-count limits, and non-blocking OCR execution.
 
-- Deste, cümle destesi, quiz ve kullanıcı ayarları endpoint'leri giriş gerektirir.
-- Parolalar **bcrypt** ile hashlenir; eski SHA-256 hash'ler otomatik olarak migrate edilir.
-- Token tabanlı kimlik doğrulama kullanılmaktadır.
-- Demo kullanıcı varsayılan olarak oluşturulmaz. Yalnızca `SEED_DEMO_USER=true` ile geliştirme ortamında örnek kullanıcı eklenebilir.
+See [SECURITY.md](./SECURITY.md) for reporting guidelines and [CONTRIBUTING.md](./CONTRIBUTING.md) to contribute.
 
+## License
 
-
-## Kullanım
-
-1. Ana ekranda bir görsel seç; OCR metinleri otomatik olarak algılanır.
-2. Kelime kutucuklarına tıklayarak çeviri ve anlam bilgisini görüntüle.
-3. Giriş yaptıktan sonra kelime veya cümleleri destelere ekle.
-4. **Quiz Modu** ile eklediğin kartları tekrar et.
-5. **İstatistikler** ekranından öğrenme grafiklerini takip et.
-
+Released under the [MIT License](./LICENSE).

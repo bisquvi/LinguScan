@@ -1,33 +1,31 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Dimensions, Platform, Animated } from 'react-native';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import React, { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    useWindowDimensions,
+    View,
+} from 'react-native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../types/navigation';
+import { BarChart2, Brain, Clock, Layers, Library, Target } from 'lucide-react-native';
+
 import { apiClient } from '../api/client';
 import { colors, radius, spacing, typography } from '../theme';
-import { Brain, Target, Library, BarChart2 } from 'lucide-react-native';
-let motion: any = null;
-let Mv: any = Animated.View;
-if (Platform.OS === 'web') {
-    motion = require('framer-motion').motion;
-    Mv = motion.div;
-}
-
-
-const { width: SCREEN_W } = Dimensions.get('window');
-const IS_MOBILE = SCREEN_W < 768;
+import { RootStackParamList } from '../types/navigation';
+import { showAlert } from '../utils/alert';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'QuizMode'>;
 type RoutePropType = RouteProp<RootStackParamList, 'QuizMode'>;
-
-
 
 const QUIZ_MODES = [
     {
         type: 'recall' as const,
         Icon: Brain,
         title: 'Recall Quiz',
-        desc: 'Türkçe anlamı görürsün, İngilizce karşılığını hatırlamaya çalışırsın. Cevabı kendin açar ve değerlendirirsin.',
+        desc: 'İngilizce kelimeyi görürsün, Türkçe anlamını hatırlamaya çalışırsın. Cevabı açar ve SRS zorluğunu seçersin.',
         color: colors.secondary,
         badge: 'Aktif Tekrar',
     },
@@ -45,7 +43,36 @@ export default function QuizModeScreen() {
     const navigation = useNavigation<NavProp>();
     const route = useRoute<RoutePropType>();
     const { deckId, deckName } = route.params;
+    const { width } = useWindowDimensions();
+    const isMobile = width < 768;
+
     const [loading, setLoading] = useState<string | null>(null);
+    const [onlyDue, setOnlyDue] = useState(false);
+    const [dueCount, setDueCount] = useState<number | null>(null);
+    const [totalCount, setTotalCount] = useState<number | null>(null);
+
+    useEffect(() => {
+        let mounted = true;
+        const loadDeckCounts = async () => {
+            try {
+                const resp = await apiClient.get(`/decks/${deckId}`);
+                if (!mounted) return;
+                const total = resp.data?.cards?.length ?? 0;
+                const due = resp.data?.due_count ?? total;
+                setTotalCount(total);
+                setDueCount(due);
+                if (due > 0 && due < total) {
+                    setOnlyDue(true);
+                }
+            } catch {
+                // Keep defaults
+            }
+        };
+        void loadDeckCounts();
+        return () => {
+            mounted = false;
+        };
+    }, [deckId]);
 
     const startQuiz = async (quizType: 'recall' | 'multiple_choice') => {
         if (loading) return;
@@ -54,6 +81,7 @@ export default function QuizModeScreen() {
             const resp = await apiClient.post('/quiz/session/start', {
                 deck_id: deckId,
                 quiz_type: quizType,
+                only_due: onlyDue,
             });
             const { session_id, cards } = resp.data;
             navigation.navigate('Quiz', {
@@ -62,8 +90,9 @@ export default function QuizModeScreen() {
                 quizType,
                 cards,
             });
-        } catch (e) {
-            console.error(e);
+        } catch (err: any) {
+            const detail = err?.response?.data?.detail || 'Quiz başlatılamadı. Destede en az bir kart olduğundan emin olun.';
+            showAlert('Quiz Başlatılamadı', detail);
         } finally {
             setLoading(null);
         }
@@ -72,144 +101,99 @@ export default function QuizModeScreen() {
     return (
         <ScrollView contentContainerStyle={s.container} showsVerticalScrollIndicator={false}>
             {/* Header */}
-            <Mv
-                initial={{ opacity: 0, y: -12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35 }}
-                style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    marginBottom: spacing.xl,
-                    marginTop: spacing.sm,
-                }}
-            >
-                <View style={[s.deckBadge, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+            <View style={s.header}>
+                <View style={s.deckBadge}>
                     <Library size={16} color={colors.primary} />
                     <Text style={s.deckBadgeText}>{deckName}</Text>
                 </View>
                 <Text style={s.title}>Quiz Modu Seç</Text>
                 <Text style={s.subtitle}>Sana en uygun öğrenme modunu seç</Text>
-            </Mv>
+            </View>
 
-            {/* Mode Cards — pure inline CSS on Mv to avoid RN StyleSheet crash */}
+            {/* SRS Due Cards Toggle */}
+            <View style={s.scopeRow}>
+                <TouchableOpacity
+                    style={[s.scopeChip, onlyDue && s.scopeChipActive]}
+                    onPress={() => setOnlyDue(true)}
+                    disabled={dueCount === 0}
+                    activeOpacity={0.8}
+                >
+                    <Clock size={15} color={onlyDue ? colors.bg : colors.textSecondary} />
+                    <Text style={[s.scopeChipText, onlyDue && s.scopeChipTextActive]}>
+                        Tekrar Zamanı Gelenler{dueCount !== null ? ` (${dueCount})` : ''}
+                    </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    style={[s.scopeChip, !onlyDue && s.scopeChipActive]}
+                    onPress={() => setOnlyDue(false)}
+                    activeOpacity={0.8}
+                >
+                    <Layers size={15} color={!onlyDue ? colors.bg : colors.textSecondary} />
+                    <Text style={[s.scopeChipText, !onlyDue && s.scopeChipTextActive]}>
+                        Tüm Deste{totalCount !== null ? ` (${totalCount})` : ''}
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+            {/* Mode Cards */}
             <View style={s.modesContainer}>
-                {QUIZ_MODES.map((mode, i) => {
+                {QUIZ_MODES.map((mode) => {
                     const isLoading = loading === mode.type;
                     return (
-                        <Mv
+                        <TouchableOpacity
                             key={mode.type}
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.35, delay: 0.1 + i * 0.1 }}
-                            whileHover={loading ? {} : { y: -4, boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}
-                            whileTap={loading ? {} : { scale: 0.98 }}
-                            onClick={() => startQuiz(mode.type)}
-                            style={{
-                                display: 'flex',
-                                flexDirection: 'row',
-                                alignItems: 'flex-start',
-                                gap: 16,
-                                backgroundColor: colors.surface,
-                                borderRadius: radius.xl,
-                                padding: spacing.lg,
-                                border: `1.5px solid ${mode.color}40`,
-                                cursor: loading ? 'default' : 'pointer',
-                                boxShadow: '0 4px 24px rgba(0,0,0,0.3)',
-                                marginBottom: 16,
-                                userSelect: 'none',
-                            }}
+                            style={[s.modeCard, { borderColor: `${mode.color}45` }]}
+                            onPress={() => startQuiz(mode.type)}
+                            disabled={!!loading}
+                            activeOpacity={0.82}
+                            accessibilityRole="button"
                         >
-                            {/* Icon */}
-                            <div style={{
-                                width: IS_MOBILE ? 56 : 72, height: IS_MOBILE ? 56 : 72,
-                                borderRadius: radius.lg,
-                                backgroundColor: mode.color + '18',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                            }}>
-                                <mode.Icon size={IS_MOBILE ? 28 : 36} color={mode.color} />
-                            </div>
+                            <View
+                                style={[
+                                    s.iconBox,
+                                    {
+                                        width: isMobile ? 56 : 72,
+                                        height: isMobile ? 56 : 72,
+                                        backgroundColor: `${mode.color}1F`,
+                                    },
+                                ]}
+                            >
+                                <mode.Icon size={isMobile ? 28 : 34} color={mode.color} />
+                            </View>
 
-                            {/* Info */}
-                            <div style={{ flex: 1 }}>
-                                {/* Title row */}
-                                <div style={{
-                                    display: 'flex',
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 10,
-                                    marginBottom: 8,
-                                    flexWrap: 'wrap',
-                                }}>
-                                    <span style={{
-                                        fontSize: 17,
-                                        fontWeight: '700',
-                                        color: colors.textPrimary,
-                                    }}>
-                                        {mode.title}
-                                    </span>
-                                    <span style={{
-                                        backgroundColor: mode.color + '20',
-                                        borderRadius: radius.full,
-                                        padding: '3px 10px',
-                                        fontSize: 11,
-                                        fontWeight: '700',
-                                        color: mode.color,
-                                        letterSpacing: 0.5,
-                                    }}>
-                                        {mode.badge}
-                                    </span>
-                                </div>
+                            <View style={s.modeBody}>
+                                <View style={s.modeTitleRow}>
+                                    <Text style={s.modeTitle}>{mode.title}</Text>
+                                    <View style={[s.modeBadge, { backgroundColor: `${mode.color}22` }]}>
+                                        <Text style={[s.modeBadgeText, { color: mode.color }]}>{mode.badge}</Text>
+                                    </View>
+                                </View>
 
-                                {/* Description */}
-                                <p style={{
-                                    margin: 0,
-                                    marginBottom: 14,
-                                    fontSize: 14,
-                                    color: colors.textMuted,
-                                    lineHeight: 1.55,
-                                }}>
-                                    {mode.desc}
-                                </p>
+                                <Text style={s.modeDesc}>{mode.desc}</Text>
 
-                                {/* Start chip */}
-                                <div style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                    backgroundColor: mode.color,
-                                    borderRadius: radius.full,
-                                    padding: '8px 20px',
-                                }}>
-                                    {isLoading
-                                        ? <ActivityIndicator size="small" color={colors.bg} />
-                                        : <span style={{ color: colors.bg, fontWeight: '700', fontSize: 14 }}>Başla →</span>
-                                    }
-                                </div>
-                            </div>
-                        </Mv>
+                                <View style={[s.startChip, { backgroundColor: mode.color }]}>
+                                    {isLoading ? (
+                                        <ActivityIndicator size="small" color={colors.bg} />
+                                    ) : (
+                                        <Text style={s.startChipText}>Başla →</Text>
+                                    )}
+                                </View>
+                            </View>
+                        </TouchableOpacity>
                     );
                 })}
             </View>
 
             {/* Dashboard CTA */}
-            <Mv
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.4 }}
-                style={{ display: 'flex', justifyContent: 'center' }}
+            <TouchableOpacity
+                style={s.dashBtn}
+                onPress={() => navigation.navigate('Stats')}
+                activeOpacity={0.8}
             >
-                <TouchableOpacity
-                    style={[s.dashBtn, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}
-                    onPress={() => navigation.navigate('Dashboard')}
-                >
-                    <BarChart2 size={18} color={colors.textSecondary} />
-                    <Text style={s.dashBtnText}>İlerleme Paneli</Text>
-                </TouchableOpacity>
-            </Mv>
+                <BarChart2 size={18} color={colors.textSecondary} />
+                <Text style={s.dashBtnText}>İlerleme ve İstatistikler</Text>
+            </TouchableOpacity>
         </ScrollView>
     );
 }
@@ -220,8 +204,19 @@ const s = StyleSheet.create({
         backgroundColor: colors.bg,
         padding: spacing.lg,
         paddingBottom: 48,
-    } as any,
+        maxWidth: 760,
+        width: '100%',
+        alignSelf: 'center',
+    },
+    header: {
+        alignItems: 'center',
+        marginBottom: spacing.lg,
+        marginTop: spacing.sm,
+    },
     deckBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
         backgroundColor: colors.primaryDim,
         borderRadius: radius.full,
         paddingVertical: 6,
@@ -232,17 +227,112 @@ const s = StyleSheet.create({
         ...typography.caption,
         color: colors.primary,
         fontWeight: '700',
-    } as any,
+    },
     title: { ...typography.h1, textAlign: 'center', marginBottom: 6 },
     subtitle: {
         ...typography.body,
         color: colors.textMuted,
         textAlign: 'center',
-    } as any,
-    modesContainer: { marginBottom: spacing.lg },
+    },
+    scopeRow: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginBottom: spacing.lg,
+    },
+    scopeChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 9,
+        paddingHorizontal: 14,
+        borderRadius: radius.full,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    scopeChipActive: {
+        backgroundColor: colors.primary,
+        borderColor: colors.primary,
+    },
+    scopeChipText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: colors.textSecondary,
+    },
+    scopeChipTextActive: {
+        color: colors.bg,
+        fontWeight: '700',
+    },
+    modesContainer: {
+        gap: 16,
+        marginBottom: spacing.lg,
+    },
+    modeCard: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 16,
+        backgroundColor: colors.surface,
+        borderRadius: radius.xl,
+        padding: spacing.lg,
+        borderWidth: 1.5,
+    },
+    iconBox: {
+        borderRadius: radius.lg,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    modeBody: {
+        flex: 1,
+    },
+    modeTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginBottom: 8,
+    },
+    modeTitle: {
+        fontSize: 18,
+        fontWeight: '700',
+        color: colors.textPrimary,
+    },
+    modeBadge: {
+        borderRadius: radius.full,
+        paddingVertical: 3,
+        paddingHorizontal: 10,
+    },
+    modeBadgeText: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.4,
+    },
+    modeDesc: {
+        fontSize: 14,
+        color: colors.textMuted,
+        lineHeight: 21,
+        marginBottom: 14,
+    },
+    startChip: {
+        alignSelf: 'flex-start',
+        borderRadius: radius.full,
+        paddingVertical: 9,
+        paddingHorizontal: 20,
+        minWidth: 96,
+        alignItems: 'center',
+    },
+    startChipText: {
+        color: colors.bg,
+        fontWeight: '700',
+        fontSize: 14,
+    },
     dashBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
         paddingVertical: 12,
-        paddingHorizontal: 28,
+        paddingHorizontal: 24,
         borderRadius: radius.full,
         borderWidth: 1.5,
         borderColor: colors.border,
@@ -252,5 +342,5 @@ const s = StyleSheet.create({
     dashBtnText: {
         ...typography.bodyBold,
         color: colors.textSecondary,
-    } as any,
+    },
 });

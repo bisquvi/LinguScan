@@ -51,7 +51,7 @@ def process_review(progress_data, rating: str, is_correct: bool):
         interval=progress_data.interval,
     )
 
-    now = datetime.datetime.utcnow()
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     next_review = now + datetime.timedelta(days=interval)
 
     total_reviews = (progress_data.total_reviews or 0) + 1

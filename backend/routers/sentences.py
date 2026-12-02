@@ -1,20 +1,20 @@
+from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from database import get_db
 import models
 import schemas
 from routers.auth import get_current_user
 
-from typing import List
-
 router = APIRouter()
 
 
-# İlgili cümle destesini getir, bulamazsa 404 hatası döndür
-def get_sentence_deck_or_404(db: Session, deck_id: int, owner_id: int):
+def get_sentence_deck_or_404(db: Session, deck_id: int, owner_id: int) -> models.SentenceDeck:
     deck = (
         db.query(models.SentenceDeck)
+        .options(selectinload(models.SentenceDeck.cards))
         .filter(models.SentenceDeck.id == deck_id, models.SentenceDeck.owner_id == owner_id)
         .first()
     )
@@ -23,8 +23,7 @@ def get_sentence_deck_or_404(db: Session, deck_id: int, owner_id: int):
     return deck
 
 
-# İlgili cümle kartını getir, bulamazsa 404 hatası döndür
-def get_sentence_card_or_404(db: Session, card_id: int, owner_id: int):
+def get_sentence_card_or_404(db: Session, card_id: int, owner_id: int) -> models.SentenceCard:
     card = (
         db.query(models.SentenceCard)
         .join(models.SentenceDeck, models.SentenceCard.deck_id == models.SentenceDeck.id)
@@ -36,30 +35,32 @@ def get_sentence_card_or_404(db: Session, card_id: int, owner_id: int):
     return card
 
 
-# Yeni cümle destesi oluştur
 @router.post("/decks/", response_model=schemas.SentenceDeck)
 def create_sentence_deck(
     deck: schemas.SentenceDeckCreate,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    db_deck = models.SentenceDeck(name=deck.name, owner_id=current_user.id)
+    db_deck = models.SentenceDeck(name=deck.name.strip(), owner_id=current_user.id)
     db.add(db_deck)
     db.commit()
     db.refresh(db_deck)
     return db_deck
 
 
-# Kullanıcının tüm cümle destelerini getir
 @router.get("/decks/", response_model=List[schemas.SentenceDeck])
 def read_sentence_decks(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    return db.query(models.SentenceDeck).filter(models.SentenceDeck.owner_id == current_user.id).all()
+    return (
+        db.query(models.SentenceDeck)
+        .options(selectinload(models.SentenceDeck.cards))
+        .filter(models.SentenceDeck.owner_id == current_user.id)
+        .all()
+    )
 
 
-# Belirli bir cümle destesini getir
 @router.get("/decks/{deck_id}", response_model=schemas.SentenceDeck)
 def read_sentence_deck(
     deck_id: int,
@@ -69,7 +70,19 @@ def read_sentence_deck(
     return get_sentence_deck_or_404(db, deck_id, current_user.id)
 
 
-# Belirli bir cümle destesini sil
+@router.put("/decks/{deck_id}", response_model=schemas.SentenceDeck)
+def update_sentence_deck(
+    deck_id: int,
+    payload: schemas.SentenceDeckUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    deck = get_sentence_deck_or_404(db, deck_id, current_user.id)
+    deck.name = payload.name.strip()
+    db.commit()
+    return get_sentence_deck_or_404(db, deck_id, current_user.id)
+
+
 @router.delete("/decks/{deck_id}", status_code=204)
 def delete_sentence_deck(
     deck_id: int,
@@ -81,7 +94,6 @@ def delete_sentence_deck(
     db.commit()
 
 
-# Desteye yeni cümle kartı ekle
 @router.post("/decks/{deck_id}/cards", response_model=schemas.SentenceCard)
 def create_sentence_card(
     deck_id: int,
@@ -90,14 +102,34 @@ def create_sentence_card(
     current_user: models.User = Depends(get_current_user),
 ):
     get_sentence_deck_or_404(db, deck_id, current_user.id)
-    db_card = models.SentenceCard(**card.model_dump(), deck_id=deck_id)
+    db_card = models.SentenceCard(
+        front=card.front.strip(),
+        back=card.back.strip(),
+        deck_id=deck_id,
+    )
     db.add(db_card)
     db.commit()
     db.refresh(db_card)
     return db_card
 
 
-# Belirli bir cümle kartını sil
+@router.put("/cards/{card_id}", response_model=schemas.SentenceCard)
+def update_sentence_card(
+    card_id: int,
+    payload: schemas.SentenceCardUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    card = get_sentence_card_or_404(db, card_id, current_user.id)
+    if payload.front is not None:
+        card.front = payload.front.strip()
+    if payload.back is not None:
+        card.back = payload.back.strip()
+    db.commit()
+    db.refresh(card)
+    return card
+
+
 @router.delete("/cards/{card_id}", status_code=204)
 def delete_sentence_card(
     card_id: int,

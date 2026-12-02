@@ -1,40 +1,60 @@
+import datetime
 import hashlib
+import logging
 import re
 import secrets
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from passlib.exc import MissingBackendError, UnknownHashError
+import bcrypt
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from passlib.hash import pbkdf2_sha256
-from passlib.context import CryptContext
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
 import models
 import schemas
+from services.rate_limiter import rate_limit
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
-password_context = CryptContext(schemes=["bcrypt", "pbkdf2_sha256"], deprecated="auto")
+
+SESSION_TTL_DAYS = 30
+bearer_scheme = HTTPBearer(auto_error=False)
 legacy_sha256_pattern = re.compile(r"^[a-f0-9]{64}$")
 
 
-# Şifreyi bcrypt ile şifrele, hata durumunda pbkdf2_sha256 kullan
+def _bcrypt_secret_bytes(password: str) -> bytes:
+    """Encode password safely for bcrypt (handles >72 byte passwords without truncation)."""
+    raw = password.encode("utf-8")
+    if len(raw) > 72:
+        return hashlib.sha256(raw).hexdigest().encode("ascii")
+    return raw
+
+
 def hash_password(password: str) -> str:
+    """Hash password using bcrypt directly (avoids passlib/bcrypt>=4.1 incompatibility)."""
     try:
-        return password_context.hash(password, scheme="bcrypt")
-    except MissingBackendError:
-        return pbkdf2_sha256.hash(password)
+        hashed = bcrypt.hashpw(_bcrypt_secret_bytes(password), bcrypt.gensalt(rounds=12))
+        return hashed.decode("utf-8")
     except Exception as exc:
-        print(f"[auth] bcrypt hash failed, falling back to pbkdf2_sha256: {exc}")
+        logger.warning("bcrypt hash failed, falling back to pbkdf2_sha256: %s", exc)
         return pbkdf2_sha256.hash(password)
 
 
-# Şifrenin eski nesil SHA256 olup olmadığını kontrol et
 def is_legacy_sha256_hash(password_hash: Optional[str]) -> bool:
     return bool(password_hash and legacy_sha256_pattern.fullmatch(password_hash))
 
 
-# Verilen şifrenin hash ile uyuşup uyuşmadığını doğrula
+def needs_password_rehash(password_hash: Optional[str]) -> bool:
+    if not password_hash:
+        return True
+    if is_legacy_sha256_hash(password_hash):
+        return True
+    return password_hash.startswith("$pbkdf2-sha256$")
+
+
 def verify_password(password: str, password_hash: Optional[str]) -> bool:
     if not password_hash:
         return False
@@ -43,123 +63,215 @@ def verify_password(password: str, password_hash: Optional[str]) -> bool:
         legacy_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
         return secrets.compare_digest(legacy_hash, password_hash)
 
-    try:
-        return password_context.verify(password, password_hash)
-    except (MissingBackendError, UnknownHashError):
+    if password_hash.startswith(("$2a$", "$2b$", "$2y$")):
+        try:
+            # Try exact utf-8 first (for hashes created before >72-byte normalization), then normalized
+            raw = password.encode("utf-8")
+            if len(raw) <= 72:
+                return bcrypt.checkpw(raw, password_hash.encode("utf-8"))
+            return bcrypt.checkpw(_bcrypt_secret_bytes(password), password_hash.encode("utf-8"))
+        except Exception:
+            return False
+
+    if password_hash.startswith("$pbkdf2-sha256$"):
         try:
             return pbkdf2_sha256.verify(password, password_hash)
         except Exception:
             return False
-    except Exception:
-        return False
+
+    return False
 
 
-# Authorization başlığından Bearer token'ı çıkar
-def extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
-    if not authorization:
-        return None
-
-    scheme, _, token = authorization.partition(" ")
-    if scheme != "Bearer" or not token:
-        return None
-
-    return token
+def hash_session_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
-# Mevcut oturum açmış kullanıcıyı doğrular ve getir
+def create_user_session(db: Session, user: models.User) -> str:
+    raw_token = secrets.token_urlsafe(48)
+    token_hash = hash_session_token(raw_token)
+    expires_at = models.utcnow() + datetime.timedelta(days=SESSION_TTL_DAYS)
+    session = models.UserSession(
+        user_id=user.id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    db.add(session)
+    db.commit()
+    return raw_token
+
+
+def _resolve_user_from_token(db: Session, raw_token: str) -> Optional[models.User]:
+    now = models.utcnow()
+    token_hash = hash_session_token(raw_token)
+
+    session = (
+        db.query(models.UserSession)
+        .filter(models.UserSession.token_hash == token_hash)
+        .first()
+    )
+    if session:
+        if session.expires_at < now:
+            db.delete(session)
+            db.commit()
+            return None
+        return session.user
+
+    # Seamless one-time migration for any active legacy plaintext User.token
+    legacy_user = db.query(models.User).filter(models.User.token == raw_token).first()
+    if legacy_user:
+        migrated_session = models.UserSession(
+            user_id=legacy_user.id,
+            token_hash=token_hash,
+            expires_at=now + datetime.timedelta(days=SESSION_TTL_DAYS),
+        )
+        legacy_user.token = None
+        db.add(migrated_session)
+        db.commit()
+        return legacy_user
+
+    return None
+
+
 def get_current_user(
-    authorization: Optional[str] = Header(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
-):
-    token = extract_bearer_token(authorization)
-    if not token:
+) -> models.User:
+    if not credentials or credentials.scheme != "Bearer" or not credentials.credentials:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
-    user = db.query(models.User).filter(models.User.token == token).first()
+    user = _resolve_user_from_token(db, credentials.credentials)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
     return user
 
 
-# Varsa oturum açmış kullanıcıyı getir, yoksa hata verme
 def get_optional_current_user(
-    authorization: Optional[str] = Header(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
-):
-    if authorization is None:
+) -> Optional[models.User]:
+    if not credentials or credentials.scheme != "Bearer" or not credentials.credentials:
         return None
-
-    token = extract_bearer_token(authorization)
-    if not token:
-        return None
-
-    user = db.query(models.User).filter(models.User.token == token).first()
-    if not user:
-        return None
-
-    return user
+    return _resolve_user_from_token(db, credentials.credentials)
 
 
-# Yeni kullanıcı kaydı oluştur
-@router.post("/register", response_model=schemas.UserResponse)
+@router.post(
+    "/register",
+    response_model=schemas.UserResponse,
+    dependencies=[Depends(rate_limit("auth_register", limit=5, window_seconds=60))],
+)
 def register(user_data: schemas.UserRegister, db: Session = Depends(get_db)):
     existing_user = db.query(models.User).filter(models.User.username == user_data.username).first()
     if existing_user:
-        raise HTTPException(status_code=400, detail="Username already registered")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bu kullanıcı adı zaten kayıtlı.")
 
     new_user = models.User(
         username=user_data.username,
         password=hash_password(user_data.password),
-        token=secrets.token_hex(32)
+        token=None,
     )
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    return new_user
+    try:
+        db.commit()
+        db.refresh(new_user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bu kullanıcı adı zaten kayıtlı.")
 
-# Kullanıcı girişi yap ve token oluştur
-@router.post("/login", response_model=schemas.UserResponse)
+    raw_token = create_user_session(db, new_user)
+    return schemas.UserResponse(id=new_user.id, username=new_user.username, token=raw_token)
+
+
+@router.post(
+    "/login",
+    response_model=schemas.UserResponse,
+    dependencies=[Depends(rate_limit("auth_login", limit=10, window_seconds=60))],
+)
 def login(user_data: schemas.UserLogin, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.username == user_data.username).first()
+    user = db.query(models.User).filter(models.User.username == user_data.username.strip()).first()
     if not user or not verify_password(user_data.password, user.password):
-        raise HTTPException(status_code=400, detail="Incorrect username or password")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Kullanıcı adı veya parola hatalı.",
+        )
 
-    if is_legacy_sha256_hash(user.password):
+    if needs_password_rehash(user.password):
         user.password = hash_password(user_data.password)
+        db.commit()
 
-    user.token = secrets.token_hex(32)
-    db.commit()
-    db.refresh(user)
-    return user
+    raw_token = create_user_session(db, user)
+    return schemas.UserResponse(id=user.id, username=user.username, token=raw_token)
 
-# Kullanıcı oturumunu kapat
+
 @router.post("/logout")
-def logout(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if credentials and credentials.credentials:
+        token_hash = hash_session_token(credentials.credentials)
+        db.query(models.UserSession).filter(
+            models.UserSession.user_id == current_user.id,
+            models.UserSession.token_hash == token_hash,
+        ).delete()
     current_user.token = None
     db.commit()
     return {"message": "Logged out successfully"}
 
-# Mevcut kullanıcının profil bilgilerini getir
-@router.get("/me", response_model=schemas.UserResponse)
+
+@router.post("/logout-all")
+def logout_all(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    db.query(models.UserSession).filter(models.UserSession.user_id == current_user.id).delete()
+    current_user.token = None
+    db.commit()
+    return {"message": "All sessions revoked"}
+
+
+@router.get("/me", response_model=schemas.UserPublicResponse)
 def get_me(current_user: models.User = Depends(get_current_user)):
     return current_user
 
-# Mevcut kullanıcının bilgilerini güncelle
-@router.put("/me", response_model=schemas.UserResponse)
-def update_me(user_update: schemas.UserUpdate, current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+
+@router.put("/me", response_model=schemas.UserPublicResponse)
+def update_me(
+    user_update: schemas.UserUpdate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     if user_update.username != current_user.username:
         existing_user = db.query(models.User).filter(models.User.username == user_update.username).first()
         if existing_user:
-            raise HTTPException(status_code=400, detail="Username already taken")
-        
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bu kullanıcı adı zaten alınmış.")
+
         current_user.username = user_update.username
-        db.commit()
-        db.refresh(current_user)
-        
+        try:
+            db.commit()
+            db.refresh(current_user)
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bu kullanıcı adı zaten alınmış.")
+
     return current_user
 
-# Kullanıcı hesabını sil
+
+@router.put("/password")
+def change_password(
+    payload: schemas.PasswordChangeRequest,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, current_user.password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Mevcut parola hatalı.")
+
+    current_user.password = hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Parola başarıyla güncellendi."}
+
+
 @router.delete("/me")
 def delete_me(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     db.delete(current_user)

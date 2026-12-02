@@ -1,9 +1,7 @@
 import os
-import json
 import httpx
 from .base_provider import TranslationProvider
 
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 TIMEOUT = 30.0  # Ollama can be slow on CPU; generous timeout as last-resort fallback
 
 
@@ -11,8 +9,14 @@ class OllamaTranslateProvider(TranslationProvider):
 
     name = "ollama"
 
+    def _get_url(self) -> str:
+        return os.getenv("OLLAMA_URL", "http://localhost:11434").strip().rstrip("/")
+
+    def _get_model(self) -> str:
+        return os.getenv("OLLAMA_MODEL", "llama3").strip() or "llama3"
+
     def is_configured(self) -> bool:
-        return bool(OLLAMA_URL)
+        return bool(self._get_url())
 
     async def translate(self, text: str, source_lang: str, target_lang: str) -> str:
         prompt = (
@@ -23,9 +27,9 @@ class OllamaTranslateProvider(TranslationProvider):
 
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             response = await client.post(
-                f"{OLLAMA_URL}/api/generate",
+                f"{self._get_url()}/api/generate",
                 json={
-                    "model": "llama3",
+                    "model": self._get_model(),
                     "prompt": prompt,
                     "stream": False,
                     "options": {
@@ -40,9 +44,9 @@ class OllamaTranslateProvider(TranslationProvider):
             if not result:
                 raise RuntimeError("Ollama returned empty translation")
 
-            # Strip surrounding quotes if the model added them
-            if (result.startswith('"') and result.endswith('"')) or \
-               (result.startswith("'") and result.endswith("'")):
+            if (result.startswith('"') and result.endswith('"')) or (
+                result.startswith("'") and result.endswith("'")
+            ):
                 result = result[1:-1].strip()
 
             return result

@@ -19,7 +19,7 @@ PROVIDER_REGISTRY = {
 }
 
 # Default fallback chain order (free providers first)
-DEFAULT_FALLBACK_CHAIN = ["google_free", "mymemory", "google", "yandex", "libre", "ollama"]
+DEFAULT_FALLBACK_CHAIN = ["google_free", "mymemory", "deepl", "google", "yandex", "libre", "ollama"]
 
 __all__ = [
     "TranslationProvider",

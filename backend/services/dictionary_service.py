@@ -1,14 +1,21 @@
 import asyncio
+import logging
+import os
+from urllib.parse import quote
+
 import httpx
+
+logger = logging.getLogger(__name__)
 
 FREE_DICT_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
 TIMEOUT = 8.0
 
 
-# Kelimeyi Free Dictionary API üzerinden getir
 async def _fetch_from_free_dict(word: str) -> dict | None:
-
-    url = FREE_DICT_URL.format(word=word.strip().lower())
+    safe_word = quote(word.strip().lower(), safe="")
+    if not safe_word:
+        return None
+    url = FREE_DICT_URL.format(word=safe_word)
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         try:
             resp = await client.get(url)
@@ -22,6 +29,18 @@ async def _fetch_from_free_dict(word: str) -> dict | None:
             entry = data[0]
             meanings = entry.get("meanings", [])
 
+            phonetic = entry.get("phonetic") or ""
+            audio_url = ""
+            for ph in entry.get("phonetics", []):
+                if not phonetic and ph.get("text"):
+                    phonetic = ph["text"]
+                if not audio_url and ph.get("audio"):
+                    raw_audio = str(ph["audio"]).strip()
+                    if raw_audio.startswith("//"):
+                        raw_audio = "https:" + raw_audio
+                    if raw_audio.startswith("https://"):
+                        audio_url = raw_audio
+
             meaning_en = ""
             example_text = ""
 
@@ -29,51 +48,58 @@ async def _fetch_from_free_dict(word: str) -> dict | None:
                 definitions = meaning.get("definitions", [])
                 if not definitions:
                     continue
-                defn = definitions[0]
-                if not meaning_en and defn.get("definition"):
-                    meaning_en = defn["definition"]
-                if not example_text and defn.get("example"):
-                    example_text = defn["example"]
+                for defn in definitions:
+                    if not meaning_en and defn.get("definition"):
+                        meaning_en = defn["definition"]
+                    if not example_text and defn.get("example"):
+                        example_text = defn["example"]
+                    if meaning_en and example_text:
+                        break
                 if meaning_en and example_text:
                     break
 
             if not meaning_en:
                 return None
 
-            return {"meaning_en": meaning_en, "example": example_text or ""}
+            return {
+                "meaning_en": meaning_en,
+                "example": example_text or "",
+                "phonetic": phonetic or None,
+                "audio_url": audio_url or None,
+            }
 
         except Exception as e:
-            print(f"[DictionaryService] Free Dict API error: {e}")
+            logger.warning("[DictionaryService] Free Dict API error: %s", e)
             return None
 
 
-def _translate_meaning_to_turkish(meaning_en: str) -> str:
+def _translate_meaning(meaning_en: str, target_lang: str = "tr") -> str:
+    if target_lang.lower() == "en":
+        return meaning_en
     try:
         from deep_translator import GoogleTranslator
-        translated = GoogleTranslator(source="en", target="tr").translate(meaning_en)
+        translated = GoogleTranslator(source="en", target=target_lang).translate(meaning_en)
         return translated or meaning_en
     except Exception as e:
-        print(f"[DictionaryService] Meaning translation error: {e}")
+        logger.warning("[DictionaryService] Meaning translation error: %s", e)
         return meaning_en
 
 
 async def _generate_example_with_ollama(word: str) -> str:
-    import os
-    import httpx as _httpx
-
-    OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
-    OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
+    ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434")
+    ollama_model = os.getenv("OLLAMA_MODEL", "llama3")
+    safe_word = word.strip()[:80]
 
     prompt = (
-        f"Write one short, simple English example sentence that clearly shows the meaning of the word '{word}'. "
+        f"Write one short, simple English example sentence that clearly shows the meaning of the word '{safe_word}'. "
         "Just the sentence, nothing else. End with a period."
     )
-    async with _httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0) as client:
         try:
             resp = await client.post(
-                f"{OLLAMA_URL}/api/generate",
+                f"{ollama_url}/api/generate",
                 json={
-                    "model": OLLAMA_MODEL,
+                    "model": ollama_model,
                     "prompt": prompt,
                     "stream": False,
                     "options": {"temperature": 0.3, "num_predict": 80},
@@ -81,49 +107,55 @@ async def _generate_example_with_ollama(word: str) -> str:
             )
             resp.raise_for_status()
             sentence = resp.json().get("response", "").strip()
-            # Tırnak işaretlerini temizle
-            if (sentence.startswith('"') and sentence.endswith('"')) or \
-               (sentence.startswith("'") and sentence.endswith("'")):
+            if (sentence.startswith('"') and sentence.endswith('"')) or (
+                sentence.startswith("'") and sentence.endswith("'")
+            ):
                 sentence = sentence[1:-1].strip()
             return sentence
         except Exception as e:
-            print(f"[DictionaryService] Ollama example generation error: {e}")
+            logger.warning("[DictionaryService] Ollama example generation error: %s", e)
             return ""
 
 
-# Kelimenin detaylarını sözlük veya yapay zeka aracılığıyla getir
-async def get_word_details(word: str, use_ollama_fallback: bool = True) -> dict:
+async def get_word_details(
+    word: str,
+    source_lang: str = "en",
+    target_lang: str = "tr",
+    use_ollama_fallback: bool = True,
+) -> dict:
+    cleaned = word.strip()
+    is_single_word = len(cleaned.split()) == 1
 
-    is_single_word = len(word.strip().split()) == 1
-
-    if is_single_word:
-        dict_result = await _fetch_from_free_dict(word)
+    if is_single_word and source_lang.lower() == "en":
+        dict_result = await _fetch_from_free_dict(cleaned)
 
         if dict_result:
             meaning_en = dict_result["meaning_en"]
             example = dict_result["example"]
 
-            # Anlamı Türkçeye çevir (executor'da çalıştır — senkron kütüphane)
-            loop = asyncio.get_event_loop()
-            meaning_tr = await loop.run_in_executor(
-                None, _translate_meaning_to_turkish, meaning_en
+            meaning_translated = await asyncio.to_thread(
+                _translate_meaning, meaning_en, target_lang
             )
 
-            # Örnek cümle yoksa Ollama'dan üret
             if not example and use_ollama_fallback:
-                print(f"[DictionaryService] '{word}' → örnek cümle yok, Ollama üretiyor...")
-                example = await _generate_example_with_ollama(word)
+                example = await _generate_example_with_ollama(cleaned)
 
-            print(f"[DictionaryService] '{word}' → Dictionary ✓ | anlam Türkçeye çevrildi | örnek: {'✓' if example else '✗'}")
-            return {"meaning": meaning_tr, "example": example, "source": "dictionary"}
+            return {
+                "meaning": meaning_translated,
+                "example": example,
+                "source": "dictionary",
+                "phonetic": dict_result.get("phonetic"),
+                "audio_url": dict_result.get("audio_url"),
+            }
 
-        else:
-            print(f"[DictionaryService] '{word}' → Dictionary MISS → Ollama")
-
-    #kelime dictionary apide bulunamadı veya çok kelimeli ifade
     if use_ollama_fallback:
         from services.ai_service import get_meaning_and_example
-        ollama_result = await get_meaning_and_example(word, is_word=is_single_word)
-        return {**ollama_result, "source": "ollama"}
+        ollama_result = await get_meaning_and_example(cleaned, is_word=is_single_word)
+        return {
+            **ollama_result,
+            "source": "ollama",
+            "phonetic": None,
+            "audio_url": None,
+        }
 
-    return {"meaning": "", "example": "", "source": "none"}
+    return {"meaning": "", "example": "", "source": "none", "phonetic": None, "audio_url": None}

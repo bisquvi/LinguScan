@@ -1,16 +1,40 @@
 {
     "expo": {
         "name": "LinguScan",
-        "slug": "ocr-flashcard-app",
-        "version": "1.0.0",
+        "slug": "linguscan",
+        "version": "1.1.0",
         "orientation": "portrait",
-        "userInterfaceStyle": "light",
+        "icon": "./logo.png",
+        "userInterfaceStyle": "dark",
         "newArchEnabled": true,
+        "splash": {
+            "image": "./logo.png",
+            "resizeMode": "contain",
+            "backgroundColor": "#0B1120"
+        },
         "platforms": [
             "ios",
             "android",
             "web"
         ],
+        "ios": {
+            "bundleIdentifier": "com.linguscan.app",
+            "infoPlist": {
+                "NSCameraUsageDescription": "Kitap ve belgeleri tarayarak kelime öğrenmek için kamera erişimi gereklidir.",
+                "NSPhotoLibraryUsageDescription": "Görsellerden metin taramak için galeri erişimi gereklidir."
+            }
+        },
+        "android": {
+            "package": "com.linguscan.app",
+            "adaptiveIcon": {
+                "foregroundImage": "./logo.png",
+                "backgroundColor": "#0B1120"
+            },
+            "permissions": [
+                "CAMERA",
+                "READ_MEDIA_IMAGES"
+            ]
+        },
         "updates": {
             "enabled": false
         }

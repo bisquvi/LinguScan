@@ -1,118 +1,305 @@
-import React, { useState, useCallback } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Animated, Pressable, Platform } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import {
+    ActivityIndicator,
+    FlatList,
+    Modal,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { RouteProp, useFocusEffect, useRoute } from '@react-navigation/native';
+import { Edit3, Inbox, Plus, Volume2, X } from 'lucide-react-native';
+
 import { apiClient } from '../api/client';
-import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RouteProp } from '@react-navigation/native';
+import { colors, radius, spacing, typography } from '../theme';
 import { RootStackParamList } from '../types/navigation';
 import { confirmAction, showAlert } from '../utils/alert';
-import { colors, radius, spacing, typography } from '../theme';
-import { Inbox, X } from 'lucide-react-native';
-let motion: any = null;
-let Mv: any = Animated.View;
-if (Platform.OS === 'web') {
-    motion = require('framer-motion').motion;
-    Mv = motion.div;
+import { speakText } from '../utils/speech';
+
+type RoutePropType = RouteProp<RootStackParamList, 'SentenceDeckDetail'>;
+
+interface SentenceCard {
+    id: number;
+    front: string;
+    back: string;
 }
 
-
-type NavProp = NativeStackNavigationProp<RootStackParamList, 'SentenceDeckDetail'>;
-type RoutePropType = RouteProp<RootStackParamList, 'SentenceDeckDetail'>;
-interface SentenceCard { id: number; front: string; back: string; }
-
-
-const AnimatedSentenceCard = ({ item, onDelete }: { item: SentenceCard; onDelete: (card: SentenceCard) => void }) => {
-    const anim = React.useRef(new Animated.Value(0)).current;
-    const handleHoverIn = () => Animated.timing(anim, { toValue: 1, duration: 250, useNativeDriver: false }).start();
-    const handleHoverOut = () => Animated.timing(anim, { toValue: 0, duration: 250, useNativeDriver: false }).start();
-
-    return (
-        <Mv initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-            whileHover={{ y: -2, boxShadow: '0 6px 24px rgba(0,0,0,0.4)' }}
-            transition={{ duration: 0.25 }}
-            style={cs.card}>
-            <Animated.View style={[StyleSheet.absoluteFill, {
-                backgroundColor: 'rgba(255,90,95,0.12)',
-                width: anim.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
-                right: 0, left: 'auto' as any,
-            }]} />
-            <View style={cs.content}>
-                <Text style={cs.front}>{item.front}</Text>
-                <Text style={cs.back}>{item.back}</Text>
-            </View>
-            <Pressable style={cs.del} onPress={() => onDelete(item)}
-                // @ts-ignore
-                onHoverIn={handleHoverIn} onHoverOut={handleHoverOut}>
-                <X size={20} color={colors.danger} />
-            </Pressable>
-        </Mv>
-    );
-};
-
 export default function SentenceDeckDetailScreen() {
-    const navigation = useNavigation<NavProp>();
     const route = useRoute<RoutePropType>();
     const { deckId, deckName } = route.params;
+
     const [cards, setCards] = useState<SentenceCard[]>([]);
     const [loading, setLoading] = useState(true);
 
-    useFocusEffect(useCallback(() => { fetchCards(); }, [deckId]));
+    const [modalVisible, setModalVisible] = useState(false);
+    const [editingCard, setEditingCard] = useState<SentenceCard | null>(null);
+    const [frontInput, setFrontInput] = useState('');
+    const [backInput, setBackInput] = useState('');
+    const [saving, setSaving] = useState(false);
 
     const fetchCards = async () => {
         setLoading(true);
-        try { const resp = await apiClient.get(`/sentences/decks/${deckId}`); setCards(resp.data.cards ?? []); }
-        catch { Alert.alert('Hata', 'Cümleler yüklenemedi.'); } finally { setLoading(false); }
+        try {
+            const resp = await apiClient.get(`/sentences/decks/${deckId}`);
+            setCards(resp.data.cards ?? []);
+        } catch {
+            showAlert('Hata', 'Cümleler yüklenemedi.');
+        } finally {
+            setLoading(false);
+        }
     };
 
-    const deleteCard = (card: SentenceCard) => confirmAction('Cümleyi Kaldır', 'Bu cümle desteden kaldırılsın mı?', async () => {
-        try { await apiClient.delete(`/sentences/cards/${card.id}`); setCards(prev => prev.filter(c => c.id !== card.id)); }
-        catch { showAlert('Hata', 'Cümle kaldırılamadı.'); }
-    }, 'Kaldır');
+    useFocusEffect(
+        useCallback(() => {
+            void fetchCards();
+        }, [deckId])
+    );
+
+    const openAdd = () => {
+        setEditingCard(null);
+        setFrontInput('');
+        setBackInput('');
+        setModalVisible(true);
+    };
+
+    const openEdit = (card: SentenceCard) => {
+        setEditingCard(card);
+        setFrontInput(card.front);
+        setBackInput(card.back);
+        setModalVisible(true);
+    };
+
+    const handleSave = async () => {
+        if (!frontInput.trim() || !backInput.trim()) {
+            showAlert('Eksik Bilgi', 'Cümle ve çeviri alanları boş bırakılamaz.');
+            return;
+        }
+        setSaving(true);
+        try {
+            if (editingCard) {
+                const resp = await apiClient.put(`/sentences/cards/${editingCard.id}`, {
+                    front: frontInput.trim(),
+                    back: backInput.trim(),
+                });
+                setCards((prev) => prev.map((c) => (c.id === editingCard.id ? resp.data : c)));
+            } else {
+                const resp = await apiClient.post(`/sentences/decks/${deckId}/cards`, {
+                    front: frontInput.trim(),
+                    back: backInput.trim(),
+                });
+                setCards((prev) => [...prev, resp.data]);
+            }
+            setModalVisible(false);
+        } catch {
+            showAlert('Hata', 'Cümle kaydedilemedi.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const deleteCard = (card: SentenceCard) =>
+        confirmAction(
+            'Cümleyi Kaldır',
+            'Bu cümle desteden kaldırılsın mı?',
+            async () => {
+                try {
+                    await apiClient.delete(`/sentences/cards/${card.id}`);
+                    setCards((prev) => prev.filter((c) => c.id !== card.id));
+                } catch {
+                    showAlert('Hata', 'Cümle kaldırılamadı.');
+                }
+            },
+            'Kaldır'
+        );
 
     return (
         <View style={s.container}>
-            <Mv initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} style={s.header}>
-                <Text style={s.title}>{deckName}</Text>
-                <Text style={s.count}>{cards.length} cümle</Text>
-            </Mv>
+            <View style={s.header}>
+                <View style={{ flex: 1 }}>
+                    <Text style={s.title} numberOfLines={1}>
+                        {deckName}
+                    </Text>
+                    <Text style={s.count}>{cards.length} cümle</Text>
+                </View>
+                <TouchableOpacity style={s.addBtn} onPress={openAdd}>
+                    <Plus size={16} color={colors.bg} />
+                    <Text style={s.addBtnTxt}>Cümle Ekle</Text>
+                </TouchableOpacity>
+            </View>
 
             {loading ? (
                 <View style={s.center}>
-                    <Mv animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} style={s.spinner} />
+                    <ActivityIndicator size="large" color={colors.primary} />
                 </View>
             ) : cards.length === 0 ? (
                 <View style={s.empty}>
-                    <Text style={{ fontSize: 56, marginBottom: 16 }}>⚀</Text>
+                    <Inbox size={56} color={colors.textMuted} style={{ marginBottom: 16 }} />
                     <Text style={s.emptyTitle}>Bu destede cümle yok</Text>
-                    <Text style={s.emptySub}>Görsel ekranından cümle ekleyebilirsin.</Text>
+                    <Text style={s.emptySub}>Yukarıdaki butonla veya görsel ekranından cümle ekleyebilirsin.</Text>
                 </View>
             ) : (
-                <FlatList data={cards} keyExtractor={i => i.id.toString()}
-                    renderItem={({ item }) => <AnimatedSentenceCard item={item} onDelete={deleteCard} />}
+                <FlatList
+                    data={cards}
+                    keyExtractor={(i) => i.id.toString()}
+                    renderItem={({ item }) => (
+                        <View style={cs.card}>
+                            <View style={cs.content}>
+                                <Text style={cs.front}>{item.front}</Text>
+                                <Text style={cs.back}>{item.back}</Text>
+                            </View>
+                            <View style={cs.actions}>
+                                <TouchableOpacity style={cs.actionBtn} onPress={() => void speakText(item.front, 'en')}>
+                                    <Volume2 size={18} color={colors.primary} />
+                                </TouchableOpacity>
+                                <TouchableOpacity style={cs.actionBtn} onPress={() => openEdit(item)}>
+                                    <Edit3 size={17} color={colors.textSecondary} />
+                                </TouchableOpacity>
+                                <TouchableOpacity style={cs.actionBtn} onPress={() => deleteCard(item)}>
+                                    <X size={20} color={colors.danger} />
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    )}
                     contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
-                    showsVerticalScrollIndicator={false} />
+                    showsVerticalScrollIndicator={false}
+                />
             )}
+
+            <Modal
+                visible={modalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setModalVisible(false)}
+            >
+                <Pressable style={s.overlay} onPress={() => setModalVisible(false)}>
+                    <Pressable style={s.modal} onPress={(e) => e.stopPropagation()}>
+                        <Text style={s.modalTitle}>{editingCard ? 'Cümleyi Düzenle' : 'Yeni Cümle Ekle'}</Text>
+                        <TextInput
+                            style={[s.input, { minHeight: 72 }]}
+                            placeholder="Orijinal cümle"
+                            placeholderTextColor={colors.textMuted}
+                            value={frontInput}
+                            onChangeText={setFrontInput}
+                            multiline
+                        />
+                        <TextInput
+                            style={[s.input, { minHeight: 72 }]}
+                            placeholder="Türkçe çevirisi"
+                            placeholderTextColor={colors.textMuted}
+                            value={backInput}
+                            onChangeText={setBackInput}
+                            multiline
+                        />
+                        <View style={s.btnRow}>
+                            <TouchableOpacity style={s.cancelBtn} onPress={() => setModalVisible(false)}>
+                                <Text style={s.cancelTxt}>İptal</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity style={s.confirmBtn} onPress={() => void handleSave()} disabled={saving}>
+                                {saving ? (
+                                    <ActivityIndicator size="small" color={colors.bg} />
+                                ) : (
+                                    <Text style={s.confirmTxt}>Kaydet</Text>
+                                )}
+                            </TouchableOpacity>
+                        </View>
+                    </Pressable>
+                </Pressable>
+            </Modal>
         </View>
     );
 }
 
 const cs = StyleSheet.create({
-    card: { display: 'flex', flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: radius.lg, marginBottom: 12, overflow: 'hidden', border: `1px solid ${colors.border}`, cursor: 'default' } as any,
+    card: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        marginBottom: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
     content: { flex: 1, padding: 16 },
-    front: { ...typography.bodyBold, marginBottom: 8, fontSize: 16, lineHeight: 23 } as any,
-    back: { fontSize: 15, color: colors.primary, fontWeight: '600', lineHeight: 21 } as any,
-    del: { alignSelf: 'stretch', justifyContent: 'center', paddingHorizontal: 20, zIndex: 1, display: 'flex', alignItems: 'center' } as any,
-    delTxt: { color: colors.danger, fontWeight: 'bold', fontSize: 20 } as any,
+    front: { ...typography.bodyBold, marginBottom: 8, fontSize: 16, lineHeight: 23 },
+    back: { fontSize: 15, color: colors.primary, fontWeight: '600', lineHeight: 21 },
+    actions: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
+    actionBtn: { padding: 10 },
 });
 
 const s = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bg },
     center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    spinner: { width: 36, height: 36, borderRadius: 18, border: `3px solid ${colors.primaryDim}`, borderTopColor: colors.primary } as any,
-    header: { backgroundColor: colors.surface, padding: spacing.lg, borderBottomWidth: 1, borderBottomColor: colors.border, alignItems: 'center' } as any,
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: colors.surface,
+        padding: spacing.lg,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+    },
     title: { ...typography.h2, marginBottom: 4 },
     count: { ...typography.caption, color: colors.textMuted },
+    addBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: colors.primary,
+        paddingVertical: 9,
+        paddingHorizontal: 15,
+        borderRadius: radius.full,
+    },
+    addBtnTxt: { color: colors.bg, fontWeight: '700', fontSize: 13 },
     empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
     emptyTitle: { ...typography.h3, marginBottom: 8 },
-    emptySub: { ...typography.body, color: colors.textMuted, textAlign: 'center' } as any,
+    emptySub: { ...typography.body, color: colors.textMuted, textAlign: 'center' },
+    overlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.75)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: spacing.lg,
+    },
+    modal: {
+        backgroundColor: colors.surface,
+        borderRadius: radius.xl,
+        padding: spacing.xl,
+        width: '100%',
+        maxWidth: 460,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    modalTitle: { ...typography.h2, marginBottom: 16 },
+    input: {
+        backgroundColor: colors.surfaceHigh,
+        borderRadius: radius.md,
+        padding: 13,
+        fontSize: 15,
+        color: colors.textPrimary,
+        marginBottom: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    btnRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+    cancelBtn: {
+        flex: 1,
+        paddingVertical: 13,
+        borderRadius: radius.md,
+        alignItems: 'center',
+        backgroundColor: colors.surfaceHigh,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    cancelTxt: { ...typography.bodyBold, color: colors.textSecondary },
+    confirmBtn: {
+        flex: 1,
+        paddingVertical: 13,
+        borderRadius: radius.md,
+        alignItems: 'center',
+        backgroundColor: colors.primary,
+    },
+    confirmTxt: { color: colors.bg, fontWeight: '700', fontSize: 15 },
 });
