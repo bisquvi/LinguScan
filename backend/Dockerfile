@@ -2,7 +2,7 @@ FROM python:3.11-slim-bookworm
 
 WORKDIR /app
 
-# Install system dependencies for OpenCV and EasyOCR
+# Install system dependencies for OpenCV, EasyOCR, and PaddleOCR
 RUN apt-get -o Acquire::ForceIPv4=true update && apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends \
     libglib2.0-0 \
     libsm6 \
@@ -12,20 +12,21 @@ RUN apt-get -o Acquire::ForceIPv4=true update && apt-get -o Acquire::ForceIPv4=t
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements
+# Copy and install Python dependencies
 COPY requirements.txt .
-
-# Install Python dependencies
-# Also install torch separately to keep the image lightweight if needed, 
-# but easyocr will install its own torch. We'll let easyocr do it.
-# Added --default-timeout=1000 to prevent timeout on large packages like torch
 RUN pip install --upgrade pip && pip install --default-timeout=1000 --no-cache-dir -r requirements.txt
 
-# Copy backend code
-COPY . .
+# Create non-root user and prepare writable OCR model cache directories
+RUN adduser --disabled-password --gecos "" appuser \
+    && mkdir -p /home/appuser/.EasyOCR /home/appuser/.paddleocr \
+    && chown -R appuser:appuser /home/appuser /app
 
-# Expose FastAPI port
+# Copy backend source
+COPY --chown=appuser:appuser . .
+
+USER appuser
+
 EXPOSE 8000
 
-# Run Uvicorn
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# Production default (override with --reload in docker-compose for local dev)
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
